@@ -1023,13 +1023,32 @@ python 04_exportar_paquete_web.py</pre>
     $("llDias").innerHTML = diasLluvia ? diasLluvia.map((d, i) => typeof d.mm !== "number" ? `<button disabled>${fechaLarga(d.fecha).replace(/ \w+$/, "")}<br>sin dato</button>` : `<button data-mm="${Math.min(200, Math.round(d.mm))}" data-f="${d.fecha}">${i ? fechaLarga(d.fecha).replace(/ \w+$/, "") : "Hoy"}<br><b>${Math.round(d.mm)} mm</b></button>`).join("")
       : `<p class="chico">${errorLluvia ? "No se pudo leer el pronóstico de lluvia. Eso no quiere decir que no vaya a llover: elegí los milímetros a mano y mirá el SMN." : "Leyendo el pronóstico…"}</p>`;
   }
-  async function cargarLluvia() {
+  // Primero la copia que guarda cada hora la tarea del repositorio; si falta o es vieja, Open-Meteo directo;
+  // si tampoco responde, sirve una copia de hasta 24 horas.
+  async function leerPronostico() {
+    const hoy = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); // fecha argentina
+    const limpiar = dias => {
+      const d = dias.filter(x => x.fecha >= hoy).map(x => ({ fecha: x.fecha, mm: typeof x.mm === "number" && x.mm >= 0 && x.mm < 1000 ? x.mm : null }));
+      if (d[0]?.fecha !== hoy || !d.some(x => x.mm != null)) throw new Error("sin datos");
+      return d;
+    };
+    let copia = null, horas = Infinity;
+    if (location.hostname.endsWith(".github.io")) try {
+      const parte = location.pathname.split("/")[1], repo = parte && parte !== "mapa" ? parte : location.hostname;
+      const r = await fetch(`https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${repo}/main/datos/altura.json`, { cache: "no-cache", signal: AbortSignal.timeout(6000) });
+      if (r.ok) { const { lluvia } = await r.json(); copia = limpiar(lluvia.dias); horas = (Date.now() - Date.parse(lluvia.leido_en)) / 36e5; }
+    } catch (_) { copia = null; }
+    if (copia && horas < 6) return copia;
     try {
       const r = await fetch(URL_LLUVIA, { signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error(r.status);
       const { daily } = await r.json();
-      const dias = daily.time.map((fecha, i) => ({ fecha, mm: daily.precipitation_sum[i] }));
-      if (!dias.some(d => typeof d.mm === "number")) throw new Error("sin datos");
+      return limpiar(daily.time.map((fecha, i) => ({ fecha, mm: daily.precipitation_sum[i] })));
+    } catch (e) { if (copia && horas < 24) return copia; throw e; }
+  }
+  async function cargarLluvia() {
+    try {
+      const dias = await leerPronostico();
       diasLluvia = dias; errorLluvia = false;
     } catch (_) { errorLluvia = !diasLluvia; }
     if (est.esperaLl) {
