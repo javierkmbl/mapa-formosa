@@ -885,6 +885,9 @@ python 04_exportar_paquete_web.py</pre>
   const URL_LLUVIA = "https://api.open-meteo.com/v1/forecast?latitude=-26.18&longitude=-58.18&daily=precipitation_sum&timezone=America%2FArgentina%2FBuenos_Aires&forecast_days=10";
   let tramos = null, diasLluvia = null, errorLluvia = false;
   est.lluvia = null; est.desague = 15;
+  est.diaLl = null; // fecha del pronóstico elegida; null = lluvia supuesta
+  const hoyLl = () => diasLluvia?.find(d => d.fecha === new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10) && typeof d.mm === "number");
+  const elegirDia = d => { est.lluvia = Math.min(200, Math.round(d.mm)); est.diaLl = d.fecha; if ($("llRango")) $("llRango").value = est.lluvia; };
   // Lugares que la prensa nombró con agua por lluvia. Son hechos publicados, no cálculo.
   const ANTECEDENTES = [
     { n: "Av. Kirchner y Miguel Ovejero", ll: [-26.18021, -58.18832], t: "Marzo de 2025: entre 80 y 103 mm en unas tres horas, según la fuente.", u: "https://www.expresdiario.com.ar/temporal-de-lluvia-azoto-ayer-la-ciudad-de-formosa-y-dejo-anegada-varias-calles/", m: "Diario Exprés" },
@@ -1000,15 +1003,18 @@ python 04_exportar_paquete_web.py</pre>
     modoLluvia(true);
     if (!map.hasLayer(gAntec)) gAntec.addTo(map);
     if (!map.hasLayer(capaLluvia)) capaLluvia.addTo(map); else capaLluvia.dibujar();
-    $("btnLluvia").textContent = `Lluvia: ${est.lluvia} mm`;
+    $("btnLluvia").textContent = est.esperaLl ? "Lluvia: leyendo…" : `Lluvia ${est.diaLl ? "prevista" : "supuesta"}: ${est.lluvia} mm`;
     $("btnLluvia").classList.add("activa");
     if (est.hoja !== "lluvia") return;
-    $("llMm").textContent = est.lluvia;
+    $("llMm").textContent = est.esperaLl ? "…" : est.lluvia;
+    const esHoy = est.diaLl && est.diaLl === hoyLl()?.fecha;
+    $("llTipo").innerHTML = est.esperaLl ? "Leyendo la lluvia prevista para hoy…" : est.diaLl ? `<b>Lluvia prevista para ${esHoy ? "hoy" : "el " + fechaLarga(est.diaLl)}.</b> Puede cambiar.` : `<b>Lluvia supuesta:</b> es un ejemplo, no el pronóstico.${est.fallaLl ? " No se pudo leer la prevista." : ""}`;
     $("llRioTxt").textContent = `${m(est.h / 100)} m${est.modo === "altura" ? " (supuesta)" : est.dia ? " (pronóstico)" : " (último dato)"}`;
     if (document.activeElement !== $("llRio") || est.modo === "fecha") $("llRio").value = est.h;
     $("llRango").setAttribute("aria-valuetext", `${est.lluvia} milímetros en un día`);
-    $("llCuenta").innerHTML = est.lluvia ? `Tendencia alta o muy alta: <b>${Math.round(n[0] + n[1])} km de calles</b>. Media o moderada: ${Math.round(n[2] + n[3])} km.` : "Sin lluvia elegida.";
-    document.querySelectorAll("#llDias button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.mm === est.lluvia)));
+    const nada = n[0] + n[1] + n[2] + n[3] < .5;
+    $("llCuenta").innerHTML = est.esperaLl ? "" : nada ? "Con esta lluvia el cálculo no marca calles con charcos. <b>No contempla que falle una bomba.</b>" : `Tendencia alta o muy alta: <b>${Math.round(n[0] + n[1])} km de calles</b>. Media o moderada: ${Math.round(n[2] + n[3])} km.`;
+    document.querySelectorAll("#llDias button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.f === est.diaLl)));
     const top = Object.entries(por).map(([i, v]) => ({ b: barrios[i], alta: v[0] + v[1], otra: v[2] + v[3] })).filter(x => x.alta + x.otra >= .05).sort((a, b) => b.alta * 2 + b.otra - a.alta * 2 - a.otra).slice(0, 8);
     $("llBarrios").innerHTML = top.map(x => `<button class="fila" data-b="${x.b.id}"><span>${x.b.nombre}</span><small>${m(x.alta, 1)} + ${m(x.otra, 1)} km</small></button>`).join("") || `<p class="chico">Ninguno con esta lluvia.</p>`;
   }
@@ -1026,6 +1032,12 @@ python 04_exportar_paquete_web.py</pre>
       if (!dias.some(d => typeof d.mm === "number")) throw new Error("sin datos");
       diasLluvia = dias; errorLluvia = false;
     } catch (_) { errorLluvia = !diasLluvia; }
+    if (est.esperaLl) {
+      est.esperaLl = false;
+      est.fallaLl = !hoyLl();
+      if (hoyLl()) elegirDia(hoyLl());
+      else { est.lluvia = 50; est.diaLl = null; if ($("llRango")) $("llRango").value = 50; }
+    } else if (est.diaLl) { const d = diasLluvia?.find(d => d.fecha === est.diaLl && typeof d.mm === "number"); if (d) elegirDia(d); }
     dibujarDias();
     if (tramos && est.lluvia != null) actualizarLluvia();
   }
@@ -1036,10 +1048,15 @@ python 04_exportar_paquete_web.py</pre>
     abrirHoja("lluvia");
     try { await cargarTramos(); } catch (_) { $("cuerpo").innerHTML = `<p>No se pudieron cargar los datos de lluvia. Cerrá y probá de nuevo.</p>`; return; }
     if (est.hoja !== "lluvia") return;
-    est.lluvia = mm ?? est.lluvia ?? 50;
+    if (mm != null) { est.lluvia = mm; est.diaLl = null; }
+    else if (est.lluvia == null) {
+      est.lluvia = 0; est.esperaLl = true; // se completa al llegar el pronóstico
+      if (hoyLl()) { est.esperaLl = false; elegirDia(hoyLl()); }
+    }
     $("cuerpo").innerHTML = `
       <div class="lluviaMm"><span id="llMm"></span> <small style="font-size:18px">mm en un día</small></div>
-      <input id="llRango" type="range" min="0" max="200" step="5" value="${est.lluvia}" aria-label="Lluvia en un día, en milímetros" />
+      <p id="llTipo" style="margin:.4em 0"></p>
+      <input id="llRango" type="range" min="0" max="200" step="1" value="${est.lluvia}" aria-label="Lluvia en un día, en milímetros" />
       <p id="llCuenta" aria-live="polite"></p>
       <p class="chico"><b>Es una tendencia según el relieve, no una medición.</b> Tocá una calle para ver su ficha. Sin color no quiere decir que se pueda pasar.</p>
       <h3>Altura del río: <span id="llRioTxt"></span></h3>
@@ -1068,7 +1085,7 @@ python 04_exportar_paquete_web.py</pre>
   });
   let pedidoLl = false;
   $("cuerpo").addEventListener("input", e => {
-    if (e.target.id === "llRango") est.lluvia = +e.target.value;
+    if (e.target.id === "llRango") { est.lluvia = +e.target.value; est.diaLl = null; est.esperaLl = est.fallaLl = false; }
     else if (e.target.name === "desague") est.desague = +e.target.value;
     else if (e.target.id === "llRio") { est.tocado = true; est.h = +e.target.value; if (est.modo !== "altura") ponerModo("altura"); else redibujar(); return; }
     else return;
@@ -1080,13 +1097,13 @@ python 04_exportar_paquete_web.py</pre>
     const dia = e.target.closest("#llDias button"), b = e.target.closest("#llBarrios button"), an = e.target.closest("#llAntec button");
     if (an) { const a = ANTECEDENTES[an.dataset.i]; map.fitBounds(L.latLng(a.ll).toBounds(700), { ...margen(), maxZoom: 16 }); if (!enCelular()) a.mk.openPopup(); return; }
     if (dia) {
-      est.lluvia = +dia.dataset.mm; $("llRango").value = est.lluvia;
+      elegirDia({ mm: +dia.dataset.mm, fecha: dia.dataset.f });
       // el río también pasa a la altura prevista para ese día
       const i = est.serie.findIndex(d => d.fecha === dia.dataset.f);
       if (i >= 0) { est.tocado = true; est.dia = i; ponerModo("fecha"); } else actualizarLluvia();
     } else if (b) map.fitBounds(porId[b.dataset.b].capa.getBounds(), { ...margen(), maxZoom: 15 });
     else if (e.target.id === "llQuitar") {
-      est.lluvia = null; map.removeLayer(capaLluvia); map.removeLayer(gAntec); map.closePopup(); modoLluvia(false);
+      est.lluvia = est.diaLl = null; est.esperaLl = false; map.removeLayer(capaLluvia); map.removeLayer(gAntec); map.closePopup(); modoLluvia(false);
       $("btnLluvia").textContent = "Lluvia en las calles"; $("btnLluvia").classList.remove("activa");
       cerrarHoja();
     }
@@ -1506,7 +1523,7 @@ python 04_exportar_paquete_web.py</pre>
   $("btnCompartir").addEventListener("click", () => {
     const u = new URL(location.protocol === "https:" ? location.origin + location.pathname : "https://santidkk-adkx.github.io/rio-formosa/mapa/"), d = est.modo === "fecha" && est.dia > 0 && est.serie[est.dia];
     if (d) u.searchParams.set("fecha", d.fecha);
-    if (est.lluvia && location.protocol === "https:") u.searchParams.set("lluvia", est.lluvia);
+    if (est.lluvia && !est.diaLl && location.protocol === "https:") u.searchParams.set("lluvia", est.lluvia);
     const b = est.barrio && porId[est.barrio];
     if (b) u.searchParams.set("barrio", b.nombre);
     const texto = `Mapa para ver por dónde entraría el agua del río en Formosa${b ? `, en ${b.nombre}` : ", barrio por barrio"}. Es una estimación personal, no oficial, y puede equivocarse. Emergencias: 103 y 106.\n${u}`;
