@@ -1,0 +1,6 @@
+Mapa de Formosa con lluvia en las calles (version modificada)
+
+Publicar: subi todo el contenido de esta carpeta a un repositorio de GitHub y activa Pages. El mapa queda en /mapa/.
+Original: https://github.com/santidkk-adkx/mapa-rio-formosa (codigo MIT, ver LICENSE).
+Terreno derivado de FABDEM: CC BY-NC-SA 4.0, sin uso comercial. Calles: OpenStreetMap, ODbL. Lluvia: Open-Meteo, CC BY 4.0.
+La capa de lluvia esta en mapa/datos_lluvia.js y en index.html ("Lluvia en las calles").

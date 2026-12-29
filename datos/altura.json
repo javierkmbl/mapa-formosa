@@ -1,0 +1,17 @@
+{
+ "fuente": "AGP / ANPYN, via tecfor.com.ar",
+ "lecturas": [
+  {
+   "medido_en": "2026-12-29T09:00:00-03:00",
+   "valor": 10.48
+  },
+  {
+   "medido_en": "2026-12-29T10:00:00-03:00",
+   "valor": 10.49
+  },
+  {
+   "medido_en": "2026-12-29T11:00:00-03:00",
+   "valor": 10.49
+  }
+ ]
+}

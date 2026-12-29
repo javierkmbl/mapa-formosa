@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1416" />
+<title>Por dónde entra el agua: mapa de inundación de Formosa por barrios (no oficial)</title>
+<meta name="robots" content="noindex" />
+<meta name="description" content="Mapa de inundación de la ciudad de Formosa: por dónde entraría el agua del río Paraguay en cada barrio, día por día, según el pronóstico de altura. Estimación personal, no oficial." />
+<!-- La app se instala desde la página del pronóstico, que está un nivel más arriba; fuera del sitio estos archivos no existen y no pasa nada -->
+<link rel="manifest" href="../manifest.webmanifest" />
+<link rel="icon" href="../icono-192.png" />
+<link rel="apple-touch-icon" href="../icono-180.png" />
+<meta name="apple-mobile-web-app-title" content="Río Formosa" />
+<link rel="stylesheet" href="vendor/leaflet.css" />
+<style>
+:root {
+  --fondo: #0b1416; --panel: rgba(13, 25, 29, .94); --linea: rgba(150, 190, 200, .2);
+  --txt: #eef5f5; --suave: #9db3b6; --rio: #4cc3ee; --sol: #f0b75e;
+  --rojo: #f0705f; --naranja: #f3a24d; --amarillo: #ecd46a; --conf: #c2267a;
+  --abajo: env(safe-area-inset-bottom, 0px); --arriba: env(safe-area-inset-top, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fondo); color: var(--txt);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--rio); outline-offset: 2px; }
+[hidden] { display: none !important; }
+#map { position: fixed; inset: 0; background: var(--fondo); z-index: 0; }
+
+.cabeza { position: fixed; z-index: 500; top: calc(10px + var(--arriba)); left: 12px; right: 12px;
+  display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+.cabeza::before { content: ""; position: fixed; z-index: -1; top: 0; left: 0; right: 0; height: 96px; background: linear-gradient(rgba(11, 20, 22, .88), transparent); }
+.creditos { position: absolute; right: 0; top: 90px; font-size: 10px; color: #c5d3d5; text-shadow: 0 0 3px #000; }
+.marca { text-shadow: 0 1px 6px #000, 0 0 2px #000; }
+.marca h1 { margin: 0; font: 400 23px/1.05 ui-serif, Georgia, "Times New Roman", serif; }
+.marca p { margin: 3px 0 0; font-size: 12px; color: #d3e0e1; }
+.botones { display: flex; gap: 8px; pointer-events: auto; }
+.reportar { position: absolute; right: 0; top: 46px; min-height: 40px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 12px; background: rgba(15, 29, 33, .92); color: #fff; font-weight: 600; font-size: 14px; pointer-events: auto; }
+.irPronostico { position: absolute; left: 0; top: 46px; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 12px; pointer-events: auto;
+  background: var(--sol); color: #1b1406; font-size: 14px; font-weight: 700; text-decoration: none; text-shadow: none; white-space: nowrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+.irPronostico:focus-visible { outline: 2px solid var(--rio); outline-offset: 2px; }
+.capasAgua { position: absolute; left: 0; top: 92px; display: flex; gap: 8px; }
+.antec { display: grid; place-items: center; width: 44px; height: 44px; }
+.antec i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: #0c7a66; box-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+.antec svg { width: 15px; height: 15px; fill: #fff; }
+.irAltura { border-color: var(--rio) !important; }
+@media (max-width: 899px) { .creditos { top: 138px; } }
+@media (max-width: 429px) { .capasAgua button { padding: 0 11px; font-size: 13px; } }
+.irLluvia { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 12px; pointer-events: auto; white-space: nowrap;
+  background: rgba(15, 29, 33, .92); border: 1px solid #2ee6c0; color: #fff; font-size: 14px; font-weight: 600; }
+.irLluvia.activa { background: #2ee6c0; color: #06231d; }
+.lluviaMm { font: 400 38px/1 ui-serif, Georgia, "Times New Roman", serif; }
+.lluviaDias { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+.lluviaDias button { flex: none; min-width: 66px; min-height: 48px; border: 1px solid var(--linea); border-radius: 12px; background: rgba(255, 255, 255, .05); font-size: 13px; line-height: 1.3; }
+.lluviaDias button[aria-pressed=true] { border-color: #2ee6c0; background: rgba(46, 230, 192, .16); }
+.con-lluvia .nombre { color: #1c2b2e; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 1px 2px #fff; }
+.con-lluvia #map { background: #e9ecea; }
+.con-lluvia .cabeza .creditos { color: #24363a; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.lejos .vial { display: none; }
+.bomba.descarga { background: #2f7d46; color: #fff; }
+.redondo { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--linea); background: var(--panel);
+  display: grid; place-items: center; padding: 0; }
+.redondo svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.panel { position: fixed; z-index: 600; left: 8px; right: 8px; bottom: calc(8px + var(--abajo));
+  background: var(--panel); border: 1px solid var(--linea); border-radius: 18px; padding: 12px 14px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.nivel { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cifra { font: 400 44px/1 ui-serif, Georgia, "Times New Roman", serif; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.cifra small { font-size: 20px; color: var(--rio); }
+.pasos { display: flex; gap: 6px; }
+.paso { height: 44px; min-width: 44px; border-radius: 12px; border: 1px solid var(--linea); background: rgba(255, 255, 255, .05); font-size: 20px; padding: 0 10px; }
+#btnHoy { font-size: 14px; font-weight: 600; background: var(--sol); border-color: var(--sol); color: #1b1406; }
+#btnHoy:disabled { opacity: .35; }
+.dia { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.origen { margin: 6px 0 0; font-size: 13px; color: var(--suave); }
+.origen b { color: var(--txt); font-weight: 600; }
+.origen a { color: var(--rio); }
+.regla { position: relative; margin: 6px 0 2px; padding-bottom: 21px; }
+.regla svg { display: block; width: calc(100% - 28px); height: 54px; margin: 0 14px -8px; overflow: visible; }
+.umbral { position: absolute; left: 14px; font-size: 10.5px; line-height: 1; color: #f3c98a; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 32px; margin: 0; background: none; touch-action: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #1d5a72, var(--rio)); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #1d5a72, var(--rio)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: #fff; border: 4px solid var(--rio); }
+input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 4px solid var(--rio); }
+.marcaH { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; color: var(--suave); white-space: nowrap; pointer-events: none; }
+.marcaH::before { content: ""; display: block; width: 1px; height: 6px; margin: 0 auto 1px; background: var(--suave); }
+.resumen { width: 100%; margin-top: 8px; min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  text-align: left; border: 0; border-top: 1px solid var(--linea); background: none; padding: 8px 0 4px; }
+.resumen span:last-child { color: var(--rio); white-space: nowrap; font-weight: 600; font-size: 14px; }
+.alerta { width: 100%; min-height: 44px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left;
+  border: 1px solid var(--c); border-radius: 12px; background: color-mix(in srgb, var(--c) 18%, transparent); padding: 8px 12px; font-size: 14px; line-height: 1.3; }
+.fondo { display: flex; gap: 8px; margin-top: 8px; }
+.fondo .alerta { flex: 1; min-width: 0; margin-top: 0; }
+.mas { display: none; }
+.alerta b { font-weight: 700; }
+.alerta > span:last-child { white-space: nowrap; font-weight: 600; }
+.nota { margin: 4px 0 0; font-size: 12px; line-height: 1.35; color: var(--suave); }
+
+.pie { display: flex; align-items: center; min-height: 44px; margin-bottom: -10px; font-size: 13px; color: var(--rio); }
+.pies { display: flex; justify-content: space-between; gap: 12px; }
+.pies button { border: 0; background: none; padding: 0; text-decoration: underline; white-space: nowrap; }
+
+.metodo { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: var(--fondo); overscroll-behavior: contain; }
+.metodo > div { max-width: 700px; margin: 0 auto; padding: 0 18px calc(40px + var(--abajo)); }
+.metodo .volver { position: sticky; top: 0; background: var(--fondo); padding-top: var(--arriba); border-bottom: 1px solid var(--linea); }
+.metodo .volver a { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; text-decoration: none; }
+.metodo h1 { margin: 24px 0 12px; font: 400 30px/1.15 ui-serif, Georgia, "Times New Roman", serif; }
+.metodo h2 { margin: 34px 0 8px; font: 400 23px/1.2 ui-serif, Georgia, "Times New Roman", serif; }
+.metodo h3 { margin: 18px 0 4px; font-size: 16px; }
+.metodo p, .metodo li, .metodo td { color: #cfdcde; line-height: 1.55; }
+.metodo li { margin: 6px 0; }
+.metodo a { color: var(--rio); }
+.metodo b { color: var(--txt); }
+.metodo .destacado { border: 1px solid rgba(240, 183, 94, .5); background: rgba(240, 183, 94, .1); border-radius: 14px; padding: 4px 16px; }
+.metodo table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.metodo td { padding: 10px 10px 10px 0; border-top: 1px solid var(--linea); vertical-align: top; overflow-wrap: anywhere; }
+.metodo pre { overflow-x: auto; border: 1px solid var(--linea); border-radius: 12px; background: rgba(255, 255, 255, .05); padding: 12px 14px; font-size: 13px; line-height: 1.5; }
+.metodo td:first-child { width: 38%; color: var(--txt); }
+
+.hoja { position: fixed; z-index: 700; left: 0; right: 0; bottom: 0; max-height: 72dvh; display: flex; flex-direction: column;
+  background: #0f1d21; border-top: 1px solid var(--linea); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); }
+.hoja header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 8px 6px 16px; }
+.hoja h2 { margin: 0; font: 400 22px/1.15 ui-serif, Georgia, "Times New Roman", serif; }
+.cerrar { width: 44px; height: 44px; border: 0; background: none; font-size: 24px; color: var(--suave); }
+.cuerpo { overflow-y: auto; padding: 0 16px calc(16px + var(--abajo)); overscroll-behavior: contain; }
+.cuerpo h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.cuerpo p { margin: 6px 0; }
+.chico { font-size: 13px; color: var(--suave); }
+.estado { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.estado::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+.dato { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--linea); }
+.dato b { white-space: nowrap; font-weight: 600; }
+.campo { display: block; margin-top: 12px; font-weight: 600; font-size: 14px; }
+.campo input { margin-top: 6px; font-weight: 400; }
+#buscar, .campo input { width: 100%; height: 44px; border-radius: 12px; border: 1px solid var(--linea); background: rgba(255, 255, 255, .05); padding: 0 14px; font-size: 16px; }
+.fila { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left;
+  border: 0; border-top: 1px solid var(--linea); background: none; padding: 8px 0; }
+.fila small { color: var(--suave); white-space: nowrap; font-size: 13px; }
+.op { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--linea); }
+.op input { width: 20px; height: 20px; accent-color: var(--rio); flex: none; }
+.enlace { min-height: 44px; border: 1px solid var(--linea); border-radius: 12px; background: none; padding: 0 14px; color: var(--rio); font-weight: 600; }
+.escala { display: flex; font-size: 11px; color: var(--suave); }
+.escala span { flex: 1; } .escala i { display: block; height: 8px; margin-bottom: 3px; }
+summary { min-height: 44px; display: flex; align-items: center; color: var(--rio); font-weight: 600; cursor: pointer; }
+
+.nombre { color: #f3f8f8; font-size: 11px; font-weight: 600; text-shadow: 0 0 3px #000, 0 1px 3px #000; white-space: nowrap; text-align: center; }
+.lugar { position: relative; display: grid; place-items: center; width: 44px; height: 44px; }
+.lugar i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: #5d6f74; color: #fff; font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 1px 6px rgba(0, 0, 0, .7); z-index: 1; }
+.lugar.limite i { background: var(--amarillo); color: #241d02; }
+.lugar.entra i { background: #e02d1b; width: 30px; height: 30px; font-size: 18px; }
+.lugar.entra::before { content: ""; position: absolute; width: 30px; height: 30px; border-radius: 50%; background: #ff3b26; animation: aviso 1.6s ease-out infinite; }
+@keyframes aviso { from { transform: scale(1); opacity: .75; } to { transform: scale(2.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lugar.entra::before { animation: none; transform: scale(1.5); opacity: .35; } }
+.lugar.elegido i { outline: 3px solid #fff; }
+.lugar em { position: absolute; top: 39px; z-index: 2; font: 700 11px/1 system-ui, sans-serif; white-space: nowrap; color: #fff; background: #b3200f; border-radius: 5px; padding: 3px 5px; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+.lugar.limite em { background: var(--amarillo); color: #241d02; }
+.lugar.lejos em, .sin-carteles .lugar em { display: none; }
+/* Confirmado por noticias: cuadrado y rosa, para no confundirlo con los círculos de lo calculado */
+.conf { position: relative; display: grid; place-items: center; width: 44px; height: 44px; }
+.conf i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; border: 2px solid #fff; background: var(--conf); color: #fff; font: 700 16px/1 system-ui, sans-serif; box-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+.conf svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.conf em { position: absolute; top: 40px; font: 700 11px/1 system-ui, sans-serif; white-space: nowrap; color: #fff; background: var(--conf); border-radius: 5px; padding: 3px 5px; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+.conf.video i { background: #fff; color: var(--conf); border: 2px dashed var(--conf); }
+.conf.gente i { background: #fff; color: #17333a; border-radius: 50% 50% 50% 5px; }
+.conf.gente em { background: #fff; color: #17333a; }
+.sin-carteles .conf em { display: none; }
+.reportando .leaflet-marker-pane { pointer-events: none; }
+.reporte.gente { border-color: var(--suave); background: rgba(255, 255, 255, .06); }
+.reporte { border: 1px solid var(--conf); border-radius: 12px; background: color-mix(in srgb, var(--conf) 16%, transparent); padding: 8px 12px; margin: 8px 0; }
+.reporte a { color: var(--rio); display: inline-flex; align-items: center; min-height: 36px; margin-right: 14px; }
+.linea { display: inline-block; width: 26px; height: 0; border-top: 4px solid var(--c); vertical-align: middle; margin-right: 8px; }
+.linea.punteada { border-top-style: dashed; }
+.enlace + .enlace { margin-top: 8px; }
+.enlace:disabled { opacity: .45; }
+.enlace.lleno { width: 100%; margin-top: 10px; background: var(--rio); border-color: var(--rio); color: #08161a; }
+.bomba { white-space: nowrap; background: var(--sol); color: #1b1406; border-radius: 4px; font-size: 10px; font-weight: 700; padding: 1px 4px; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #0f1d21; color: var(--txt); }
+.leaflet-container { font: inherit; }
+
+/* Celular: el panel arranca chico (fecha, altura, control y alerta) para dejar libre el mapa; "Más" lo abre */
+@media (max-width: 899px) {
+  .panel { padding: 13px 12px 8px; max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .panel::before, .hoja::before { content: ""; position: absolute; top: 5px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 2px; background: rgba(157, 179, 182, .5); }
+  .cifra { font-size: 32px; } .cifra small { font-size: 17px; }
+  .dia { font-size: 14px; margin: 0; }
+  .mas { display: block; flex: none; align-self: flex-start; height: 44px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 12px; background: rgba(255, 255, 255, .05); color: var(--rio); font-weight: 600; font-size: 14px; }
+  .fondo .alerta[hidden] + .mas { flex: 1; }
+  .hoja { max-height: 50dvh; }
+  .hoja header { padding-top: 12px; touch-action: none; }
+  .con-barrio .hoja { max-height: 36dvh; }
+  .hoja.alta { max-height: 85dvh; }
+  .con-barrio .panel { bottom: calc(var(--hoja, 0px) + 8px); }
+  body:not(.panel-abierto) .panel :is(.origen, #curva, #marcas, .resumen, .nota, .pies, #alerta br, #alerta .extra),
+  .con-barrio .panel :is(.origen, .regla, .fondo, .resumen, .nota, .pies) { display: none; }
+  body:not(.panel-abierto) .regla { margin: 2px 0 0; padding: 0; }
+  body:not(.panel-abierto) .fondo { margin-top: 2px; }
+}
+@media (min-width: 900px) { .tipo { display: none; } }
+.panel-abierto .tipo { display: none; }
+/* Celular acostado: el panel va al costado */
+@media (min-width: 560px) and (max-width: 899px) and (max-height: 480px) {
+  .panel { right: auto; width: 344px; max-height: calc(100dvh - 76px); }
+  .hoja, .con-barrio .hoja, .hoja.alta { left: auto; right: 8px; width: 320px; max-height: calc(100dvh - 68px); border-radius: 18px 18px 0 0; }
+}
+@media (max-width: 429px) { .marca h1 { font-size: 18px; white-space: nowrap; } .cabeza .ancho { display: none; } }
+@media (max-width: 349px) { .irPronostico { padding: 0 8px; } .reportar { padding: 0 10px; } .marca h1 { font-size: 16px; } }
+@media (min-width: 900px) {
+  .panel { left: 16px; right: auto; bottom: 16px; width: 380px; }
+  .hoja { left: auto; right: 16px; bottom: 16px; width: 380px; max-height: calc(100dvh - 90px); border: 1px solid var(--linea); border-radius: 18px; }
+  .cabeza { left: 20px; right: 16px; }
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="cabeza">
+  <div class="marca"><h1>Por dónde entra el agua</h1><p>Versión modificada, no oficial<span class="ancho"> de Formosa por barrios</span></p>
+    <a class="irPronostico" href="https://santidkk-adkx.github.io/rio-formosa/">Ver el pronóstico del río <span aria-hidden="true">→</span></a>
+    <div class="capasAgua"><button class="irLluvia" id="btnLluvia">Lluvia en las calles</button><button class="irLluvia irAltura" id="btnAltura" hidden>Probar altura del río</button></div></div>
+  <div class="botones">
+    <button class="redondo" id="btnCompartir" aria-label="Compartir por WhatsApp" title="Compartir por WhatsApp"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3z"/><path d="M8.5 12h7M12.5 9l3 3-3 3"/></svg></button>
+    <button class="redondo" id="btnGps" aria-label="Ir a mi ubicación"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button class="redondo" id="btnOpciones" aria-label="Opciones del mapa"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8.5 12 14l9.500-5.500zM3 13l9 5.200L21 13"/></svg></button>
+  </div>
+  <button class="reportar" id="btnReportar" hidden><span aria-hidden="true">+</span> Reportar<span class="ancho"> agua</span></button>
+  <span class="creditos">© OpenStreetMap · FABDEM · Esri</span>
+</div>
+
+<main class="panel" id="panel">
+  <div class="nivel">
+    <div>
+      <div class="dia"><span id="dia">Cargando…</span><span class="tipo" id="tipo"></span></div>
+      <div class="cifra"><span id="cifra">–</span> <small>m</small></div>
+    </div>
+    <div class="pasos">
+      <button class="paso" id="menos">‹</button>
+      <button class="paso" id="btnHoy" disabled>Hoy</button>
+      <button class="paso" id="mas">›</button>
+    </div>
+  </div>
+  <p class="origen" id="origen" aria-live="polite"></p>
+  <div class="regla" id="regla"><svg id="curva" preserveAspectRatio="none" aria-hidden="true"></svg><input id="nivel" type="range" /><div id="marcas"></div></div>
+  <div class="fondo">
+    <button class="alerta" id="btnLugares" hidden><span id="alerta" aria-live="polite"></span><span>Ver</span></button>
+    <button class="mas" id="btnMas" aria-expanded="false" aria-controls="panel">Más</button>
+  </div>
+  <button class="resumen" id="btnConf" hidden><span id="conf"></span><span>Ver</span></button>
+  <button class="resumen" id="btnBarrios"><span id="resumen">–</span><span>Ver barrios</span></button>
+  <p class="nota"><b>Estimación personal, no oficial.</b> El azul es solo agua del río (error de unos ±0,4 m). La lluvia en las calles es una tendencia aparte, sin comprobar en el lugar. Emergencias: 103 y 106.</p>
+  <div class="pies"><a class="pie" href="#metodo">Aviso completo, método y fuentes</a><button class="pie" id="btnModo" hidden></button></div>
+</main>
+
+<section class="hoja" id="hoja" role="dialog" aria-labelledby="hojaTitulo" hidden>
+  <header><h2 id="hojaTitulo"></h2><button class="cerrar" id="cerrar" aria-label="Cerrar">×</button></header>
+  <div class="cuerpo" id="cuerpo"></div>
+</section>
+
+<article class="metodo" id="metodo" tabindex="-1" hidden><div>
+  <div class="volver"><a href="#">← Volver al mapa</a></div>
+  <h1>Aviso, método y fuentes</h1>
+
+  <div class="destacado">
+    <p><b>Proyecto personal, no oficial.</b> Lo hizo un particular, sin relación con el INA, Prefectura Naval Argentina, el IGN, la Municipalidad, el Gobierno de Formosa, Defensa Civil ni ningún organismo público.</p>
+    <p><b>Esta es una versión modificada</b> del <a href="https://santidkk-adkx.github.io/rio-formosa/mapa/" target="_blank" rel="noopener">mapa original</a>, con la capa “Lluvia en las calles” agregada por otra persona. El autor original no la hizo ni la revisó.</p>
+    <p>Es una estimación automática y puede equivocarse. <b>Que un barrio aparezca sin agua no quiere decir que sea seguro.</b> No sirve para decidir si evacuar, volver a una casa, construir, comprar o contratar un seguro.</p>
+    <p>Se ofrece tal cual, sin garantía de ningún tipo, y el autor no se hace responsable por decisiones tomadas a partir del mapa. Puede dejar de actualizarse sin aviso: fijate siempre la fecha de la altura.</p>
+    <p>Ante una emergencia, seguí las indicaciones de Defensa Civil (<a href="tel:103">103</a>) y Prefectura (<a href="tel:106">106</a>).</p>
+  </div>
+  <p>Información oficial: <a href="https://alerta.ina.gob.ar/" target="_blank" rel="noopener">INA, sistema de alerta</a> · <a href="https://contenidosweb.prefecturanaval.gob.ar/alturas/" target="_blank" rel="noopener">Prefectura, alturas de los ríos</a> · <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a></p>
+
+  <h2>Qué muestra y qué no</h2>
+  <p>Muestra hasta dónde llegaría el agua <b>que entra desde el río Paraguay</b> con cada altura del hidrómetro del puerto de Formosa.</p>
+  <p>El agua azul no incluye agua de lluvia, desagües, lagunas internas, filtraciones, roturas de defensas ni bombas o compuertas que fallan. En diciembre de 2026 la prensa local informó casas con agua en Bernardino Rivadavia (Lote 4) por la laguna, la lluvia y el bombeo, con el río más bajo que la altura a la que este mapa calcula su entrada directa.</p>
+
+  <h3>Lo confirmado por noticias</h3>
+  <p>Lo rosa no es un cálculo: son barrios con agua y puntos críticos que publicaron <b>al menos dos medios locales distintos, o un organismo oficial</b>. El ícono marca el barrio, no el área con agua, que las noticias no precisan. Cada uno lleva fecha, enlaces y, si las hay, las versiones que no coinciden. Un video de redes no cuenta como confirmación: si se carga alguno, sale aparte, con borde punteado y como sin confirmar. Un lugar que no es un barrio, como una avenida, puede cargarse a mano con un solo medio local si lo revisó el autor: en ese caso la ficha lo dice. Se saca a los 4 días sin noticias nuevas, lo que no quiere decir que el agua se haya ido. Lo busca y resume un programa de inteligencia artificial, así que puede haber errores o demoras: abrí la nota original.</p>
+
+  <h3>Los reportes de vecinos</h3>
+  <p>Los globos blancos son reportes que manda la gente, con el punto que marcó en el mapa y, a veces, un enlace a una publicación. Antes de publicarse se revisan con ayuda de una inteligencia artificial, para sacar publicidad, insultos, datos personales y lo que no tiene que ver con el agua. <b>Esa revisión no comprueba que sea cierto</b>. Un aviso de rotura o filtración en una defensa se publica solo si hay otra fuente que diga lo mismo, y nunca como confirmado. Por eso salen aparte, como sin confirmar, y no cambian lo que calcula el mapa. Se borran solos a los 4 días. Si querés que saque uno, escribime por el contacto de abajo.</p>
+
+  <h2>Cómo se calcula</h2>
+  <h3>1. Terreno</h3>
+  <p>Se parte de un modelo satelital del suelo (FABDEM), con datos de 2011 a 2015 y unos 30 metros por punto, llevado a las alturas oficiales argentinas (SRVN16). Ese modelo alisa las barrancas y no distingue terraplenes ni avenidas.</p>
+  <p>Por eso se corrigió con mediciones del láser satelital ICESat-2 tomadas entre noviembre de 2018 y agosto de 2026, que ven el suelo como está ahora: 140 líneas que cruzan la ciudad. Comparado con mediciones que no se usaron para corregir, el error típico bajó de 1,15 a 0,82 m en los barrios y de 1,14 a 0,72 m en las avenidas. A menos de 60 m de esas líneas es de 0,68 y 0,51 m. Las alturas del láser se llevaron al sistema oficial con un punto fijo del IGN en el centro de Formosa. El arroyo El Pucú y el canal entre 8 de Octubre y 20 de Julio, que el modelo satelital muestra tapados, se abrieron con la altura del fondo que midió el láser.</p>
+  <h3>2. Altura del río</h3>
+  <p>Al cero del hidrómetro del puerto se le asigna la cota 47,30 m del IGN, un valor provisorio. El láser satelital sobre el río, en 15 fechas, da casi lo mismo: 47,35 m. El agua se supone con una pendiente de 3,11 cm por kilómetro.</p>
+  <h3>3. Defensas</h3>
+  <p>El trazado sale del Plano N° 5 de la Ordenanza 6959, ubicado sobre el mapa haciendo coincidir sus calles con las de OpenStreetMap (diferencia típica: unos 11 m), y se corrigió donde las imágenes aéreas y el láser muestran otra cosa. En San Antonio, San Juan, La Floresta y San Juan Bautista se dibujó lo que se ve construido, incluido un terraplén que no está en el plano. La altura no se midió en el lugar: sale de los cruces del láser satelital con cada terraplén y, entre un cruce y otro, se calcula una altura intermedia. Así están medidos unos 19 de los 28 km (línea llena); la mitad de los cruces dio 12,0 m del puerto o más. En el resto (línea punteada) se supuso una altura de 11,85 m, que cuatro de cada cinco cruces alcanzan. El Gobierno de Formosa informó en agosto de 2026 una defensa de 12 m en toda la traza. La Av. Ribereña, al norte del puente del riacho, tampoco está medida: ahí se puso una altura de unos 9,9 m del puerto, estimada con un video del 23 de diciembre de 2026 en el que el agua se ve a entre 20 y 50 cm de la calzada. Circuito Cinco no tiene terraplén propio en el plano ni en las imágenes, así que no se dibuja ninguno.</p>
+  <p><b>Explanada del puerto de cargas.</b> La defensa de Lote 4 la cruza, y ahí el láser midió entre 11,0 y 11,3 m en 2021, 2023 y febrero de 2026, cerca de 1 m menos que a los costados. Una foto que publicó Diario Ahora Litoral el 28 de diciembre de 2026 muestra ahí una barrera provisoria de bolsones cubiertos con plástico, pero no se ve qué altura tiene ni si llega de punta a punta. El mapa toma la explanada cerrada, la marca como paso sin confirmar y tiene en cuenta las dos posibilidades en el rango de Lote 4 y San José Obrero.</p>
+  <p><b>Entre San Juan Bautista y Parque Industrial</b> el plano no muestra un terraplén. La defensa seguiría por la Av. Avellaneda, que el láser no midió: se usa la altura que Vialidad Provincial informó para ese sector en abril de 2016, 11,5 m.</p>
+  <p><b>Avenidas elevadas.</b> Algunas avenidas tienen la calzada central más alta que las colectoras y frenan el agua. Donde las cruza el láser satelital, la Circunvalación (Ruta 11) está entre 1 y 2 m más alta que sus colectoras, y Gutnisky, unos 0,6 m. También se marcan partes de Constitución, Maradona y Frondizi. La Av. Napoleón Uriburu va por el borde alto de la barranca, unos 3 m arriba del terreno del sur. La Av. Costanera cruza el bañado sobre un terraplén de unos 11,7 m del puerto, medido desde la entrada hasta el puente del riacho y en la rotonda del final; en los 1,2 km del medio no hay mediciones y se supone la misma altura. Kirchner, Gendarmería, Pueyrredón, Los Pioneros e Italia no resultaron más altas donde se pudieron medir. El cálculo también tiene en cuenta la altura de la calzada en las demás avenidas y calles principales, aunque no se marquen en el mapa.</p>
+  <p><b>Puntos débiles.</b> Son los cortes de la defensa y los puentes por donde el agua podría entrar aunque ningún terraplén falle. La altura de cada uno se calcula abriendo ese solo corte, con los demás cerrados. Un paso sin confirmar sale en amarillo hasta la altura con la que el agua pasaría aunque esté cerrado. <b>Alertas.</b> El signo rojo marca los lugares por donde entraría agua con la altura elegida; el amarillo, los que quedan a menos de 40 cm. Son los puntos débiles y los demás pasos que encontró el cálculo: partes bajas de una defensa, una calle o el terreno, con al menos 3 hectáreas de barrio más bajo detrás. Puede haber alcantarillas o desagües que no figuran en ninguna fuente. Los avisos de la gente llegan por un formulario de Google que no pide nombre ni correo, y se revisan antes de cambiar el mapa.</p>
+  <h3>4. Por dónde entra</h3>
+  <p>Para cada punto se busca el camino más bajo desde el río. La altura más alta de ese camino es la que el río necesita para llegar. Así, un lugar bajo detrás de una defensa queda sin agua hasta que el río la pasa o la rodea.</p>
+  <h3>5. Rangos</h3>
+  <p>El cálculo se repite 40 veces con errores al azar en las alturas (de 0,17 m de desvío en las defensas medidas a 0,40 m en el terreno lejos del láser) y en el cero del puerto (entre 47,25 y 47,35 m). En la mitad de esas veces la explanada del puerto de cargas está abierta. El rango de cada barrio deja afuera el 10 % más bajo y el 10 % más alto. Se dice que el río “empieza a entrar” cuando moja el 5 % del barrio.</p>
+  <h3>6. Barrios</h3>
+  <p>No encontramos límites oficiales de toda la ciudad en formato digital. Se armaron con manzanas completas a partir de donde está escrito cada nombre en los planos N° 1 y N° 5 del Código Urbanístico municipal (Ordenanza 6959), de las calles que nombran las notas de la Municipalidad y de OpenStreetMap, cortando en avenidas, vías, terraplenes y las calles que separan los lotes rurales. Para El Quebrachito, Fachini y Virgen de Itatí II se usó además el Registro Nacional de Barrios Populares (ReNaBaP), que es oficial pero tiene solo una parte de los barrios. Son aproximados y no tienen valor legal ni catastral.</p>
+  <h3>7. Altura de hoy y pronóstico</h3>
+  <p>Se leen al abrir el mapa, y cada media hora mientras está abierto, desde un <a href="https://santidkk-adkx.github.io/rio-formosa/" target="_blank" rel="noopener">pronóstico personal, también no oficial</a>. Su <a href="https://santidkk-adkx.github.io/rio-formosa/metodo/" target="_blank" rel="noopener">método y su nivel de confianza</a> están explicados aparte. La altura de hoy es la lectura de Prefectura, sin ajustes. El control por fecha usa el valor más probable de la última corrida, que está en la escala diaria del INA: en esta crecida da unos centímetros más que la lectura. El río puede quedar arriba o abajo de ese valor: el rango que se muestra debería acertar unas 8 de cada 10 veces, y en esta crecida la confianza es menor.</p>
+
+  <h3>8. Lluvia en las calles</h3>
+  <p>Es una capa aparte. Con el mismo terreno, la lluvia escurre cuesta abajo, llena los bajos y rebalsa al siguiente; las defensas frenan el paso y lo que llega al río sale. Se calcula por cuadra: cuenta cuando en al menos un tercio de su largo habría 10 cm o más.</p>
+  <p>Se repite 40 veces con errores al azar en el terreno (0,25 m de desvío, menos que el error típico de unos 0,8 m en los barrios). La tendencia es <b>muy alta</b> si junta agua en al menos 8 de cada 10 repeticiones, <b>alta</b> en 5, <b>media</b> en 3 y <b>moderada</b> en 1,5. Sirve para comparar cuadras, no es una probabilidad real. <b>Depende de bombas</b>: la calle está más baja que el río, así que el agua de lluvia no puede salir sola.</p>
+  <p>De la lluvia se descuenta lo que absorbe el suelo (método del número de curva, CN 90) y lo que sacarían los desagües en un día: 30, 15 o 0 mm. <b>Esos valores son supuestos, no datos medidos en Formosa.</b> Se calculó para el río en 8,50, 9,50, 10,35 y 11,20 m, con las defensas como están, y se usa la altura más cercana.</p>
+  <p>No conoce caños, cunetas, sumideros, basura ni cordones, y no indica profundidad ni cuánto tarda. <b>Contraste con la prensa:</b> de cinco esquinas que se anegaron entre 2025 y 2026, el cálculo marca con claridad tres (Kirchner y Ovejero, Posadas y Jonas Salk, Corrientes y 9 de Julio) y con poca fuerza dos (Bogado y Brizuela, Yrigoyen y Jujuy). Entre barrios, uno nombrado por la prensa queda por encima de uno no nombrado unas 64 de cada 100 veces; al azar serían 50. Es un acierto moderado, con pocos casos. En San José Obrero, donde hubo casas con agua por la lluvia y una bomba averiada, el cálculo de charcos por sí solo marca pocas calles; por eso existe la categoría “depende de bombas”.</p>
+  <p>Lluvia prevista: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, licencia CC BY 4.0.</p>
+
+  <p>Altura horaria del río: sensor de la AGP / ANPYN, publicado por <a href="https://tecfor.com.ar/puertoformosa/" target="_blank" rel="noopener">tecfor.com.ar</a>. El pronóstico se calcula aparte y se renueva unas 3 veces por día.</p>
+
+  <h2>Límites conocidos</h2>
+  <ul>
+    <li>El resultado no se comparó casa por casa con una crecida real. Se comparó con las imágenes satelitales del 23 y el 25 de diciembre de 2026, con el río en 9,47 y 9,87 m: donde el cálculo pone la llegada del agua a menos de 1 m de esas alturas, coincidió en unos 7 de cada 10 puntos. El satélite no siempre ve el agua debajo de árboles y pastos.</li>
+    <li>Entre unos 11,3 y 11,9 m, pocos centímetros cambian el resultado de muchos barrios a la vez, porque el agua pasaría por arriba de las partes más bajas de las defensas y de algunas avenidas. Con el error de las alturas, ese cambio podría empezar antes, desde unos 10,9 m.</li>
+    <li>Cada altura se trata como si durara el tiempo suficiente para llenar todo. En la realidad el agua tarda, así que puede mostrar de más.</li>
+    <li>No tiene en cuenta defensas de emergencia, bolsas de arena ni obras recientes.</li>
+    <li>El láser cruza cada defensa en pocos lugares. Un sector más bajo entre dos cruces podría no verse.</li>
+    <li>En los tramos punteados de la defensa la altura es supuesta. Si alguno es más bajo, el agua podría entrar antes de lo que muestra el mapa.</li>
+    <li>El río entra libre por debajo de dos puentes comunes, sin compuertas: el de la Av. Ribereña sobre el riacho Formosa y el de la Circunvalación sobre el arroyo El Pucú.</li>
+    <li>La profundidad es orientativa y no considera veredas, casas ni calles levantadas.</li>
+  </ul>
+
+  <h2>Fuentes</h2>
+  <table>
+    <tr><td>Terreno sin árboles ni edificios</td><td>FABDEM v1-2 (<a href="https://doi.org/10.1088/1748-9326/ac4d4f" target="_blank" rel="noopener">Hawker y otros, 2022</a>), licencia CC BY-NC-SA 4.0</td></tr>
+    <tr><td>Terreno de base</td><td>Copernicus DEM GLO-30</td></tr>
+    <tr><td>Láser satelital</td><td>ICESat-2, producto ATL03 (NASA), 2018 a 2026</td></tr>
+    <tr><td>Alturas oficiales de referencia</td><td>SRVN16, Instituto Geográfico Nacional</td></tr>
+    <tr><td>Defensas y bombas</td><td>Plano N° 5, Ordenanza 6959, Municipalidad de Formosa. Seis puntos más y la numeración de Vialidad: plano de la Dirección Provincial de Vialidad publicado por La Mañana el 28/12/2026, ubicados a ojo</td></tr>
+    <tr><td>Altura informada de las defensas</td><td>Vialidad Provincial de Formosa, <a href="https://www.formosa.gob.ar/noticia/19516/52/optimismo_en_que_la_crecida_del_rio_paraguay_no_alcance_niveles_historicos" target="_blank" rel="noopener">abril de 2016</a> y <a href="https://agenfor.com.ar/2026/08/funcion-protocolos-establecidos-y-trabajos-preventivos-de-la-dpv-ante-la-llegada-de-el-nino/" target="_blank" rel="noopener">agosto de 2026</a></td></tr>
+    <tr><td>Calles, avenidas y ubicación de barrios</td><td>© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, licencia ODbL</td></tr>
+    <tr><td>Límites de tres barrios</td><td><a href="https://www.argentina.gob.ar/obras-publicas/sisu/renabap/mapa" target="_blank" rel="noopener">Registro Nacional de Barrios Populares</a> (ReNaBaP), licencia CC BY 4.0</td></tr>
+    <tr><td>Alturas del río</td><td>Prefectura Naval Argentina e INA</td></tr>
+    <tr><td>Control con imágenes</td><td>Contiene datos modificados de Copernicus Sentinel-2 (2019 y 2026)</td></tr>
+    <tr><td>Fondos del mapa</td><td>Relieve: propio, a partir de FABDEM. Satélite: © Esri y sus proveedores</td></tr>
+    <tr><td>Programa del mapa</td><td>Leaflet, licencia BSD de 2 cláusulas</td></tr>
+  </table>
+
+  <h2>Usar el código</h2>
+  <p>Está en Python. Con esto se calcula de nuevo por dónde entra el agua:</p>
+  <pre>git clone https://github.com/santidkk-adkx/mapa-rio-formosa
+cd mapa-rio-formosa
+pip install -r requirements.txt
+python 03_modelo_hidraulico_barrios.py
+python 04_exportar_paquete_web.py</pre>
+  <p>Tarda unos minutos y no descarga nada: el terreno, las defensas y los barrios ya vienen en el repositorio. Los resultados quedan en <code>datos/</code>, y el mapa, en <code>web/mapa_inundacion_formosa.html</code>.</p>
+  <p>Se puede probar otra altura de una defensa, otro error del terreno u otro cero del puerto. Los pasos anteriores (01, 01b, 02 y 02b), que arman el terreno y las defensas, necesitan archivos que hay que conseguir aparte. El <a href="https://github.com/santidkk-adkx/mapa-rio-formosa#readme" target="_blank" rel="noopener">README</a> explica cuáles.</p>
+
+  <h2>Derechos y uso</h2>
+  <ul>
+    <li><b><a href="https://github.com/santidkk-adkx/mapa-rio-formosa" target="_blank" rel="noopener">Código</a>:</b> © 2026 santidkk-adkx, licencia MIT. Se puede usar, cambiar y redistribuir citando el origen, sin garantía.</li>
+    <li><b>Mapa de agua y relieve:</b> derivan de FABDEM, así que siguen la licencia <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>: hay que citar la fuente, compartir con la misma licencia y <b>no se permite el uso comercial</b>.</li>
+    <li><b>Calles y límites de barrios:</b> derivan de OpenStreetMap (los barrios, también de los planos municipales y del ReNaBaP), con licencia <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>.</li>
+    <li><b>Demás datos, imágenes y marcas:</b> son de sus dueños y siguen sus propias condiciones. Nombrarlos no significa que avalen este mapa.</li>
+  </ul>
+  <p class="chico">FABDEM se produce con Copernicus WorldDEM-30 © DLR e.V. 2010-2014 y © Airbus Defence and Space GmbH 2014-2018, provisto en el marco de COPERNICUS por la Unión Europea y la ESA; todos los derechos reservados. Las organizaciones a cargo del programa Copernicus no asumen ninguna responsabilidad por el uso de Copernicus WorldDEM-30.</p>
+
+  <h2>Tu ubicación</h2>
+  <p>Si tocás el botón de ubicación, tu posición se usa solo en tu dispositivo para centrar el mapa. Este mapa no la guarda ni la envía, no usa cookies y no pide datos. La única excepción es si decidís mandar un reporte: el punto que marques, lo que elijas y lo que escribas se guardan en un formulario de Google y, si se aprueba, se publican en el mapa. No se pide tu nombre ni tu correo. Como cualquier página, al cargar el pronóstico o la imagen satelital tu navegador se conecta con GitHub y con Esri, que ven tu dirección IP. Esri ve también qué zona del mapa se pide. Además se cuenta cuántas veces se abre el mapa, con el servicio Abacus, que también ve tu dirección IP; no se le manda tu ubicación ni ningún otro dato.</p>
+
+  <h2>Correcciones y descargos</h2>
+  <p>Si un dato está mal, o si un vecino, una institución o un organismo quiere dar su versión, escribime por Instagram: <a href="https://www.instagram.com/rioformosahoy/" target="_blank" rel="noopener">@rioformosahoy</a>. Mandá el dato con su fuente. Lo reviso y, si corresponde, lo corrijo o publico la aclaración con su fecha. No es un canal de emergencias.</p>
+</div></article>
+
+<script src="vendor/leaflet.js"></script>
+<script src="datos_mapa_ciudad.js?v=20261228a"></script>
+<script>
+(async function () {
+  "use strict";
+  const DATA = window.FORMOSA_FLOOD_DATA;
+  const $ = id => document.getElementById(id);
+  const G = DATA.meta.grid, W = G.width, H = G.height;
+  const CERO = DATA.meta.cero_puerto_ign_m;
+  const SIN_DATO = -32768;
+  const URL_PRONOSTICO = "https://raw.githubusercontent.com/santidkk-adkx/prediccion-rio-formosa/main/salida/pronostico.json";
+  const params = new URLSearchParams(location.search);
+
+  const m = (v, dec = 2) => Number(v).toFixed(dec).replace(".", ",");
+  const sinTildes = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const fechaCorta = iso => `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1]}`;
+
+  const ESCENARIOS = {
+    E2: "Defensas como están (estimado)",
+    E2B: "Defensas con los huecos tapados",
+    E3B: "Defensas a la altura oficial (11,70 m)",
+    E0: "Sin defensas"
+  };
+  const HITOS = [[8.30, "evacuación"], [10.73, "1983"], [11.70, "defensa"]];
+  const MARGEN = 40; // cm: a esta distancia de la altura de entrada se avisa "podría entrar"
+  const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  const fechaLarga = iso => `${DIAS[new Date(iso.slice(0, 10) + "T12:00:00Z").getUTCDay()]} ${fechaCorta(iso)}`;
+
+  // modo "fecha": el control recorre serie (hoy y cada día del pronóstico). modo "altura": altura elegida a mano
+  const est = { h: 981, esc: "E2", barrio: null, punto: null, lugar: null, hoja: null, modo: "altura", serie: [], dia: 0 };
+
+  // ---------- Mapa ----------
+  const map = L.map("map", { zoomControl: false, attributionControl: false, preferCanvas: true, minZoom: 11, maxZoom: 18 });
+  map.createPane("agua").style.zIndex = 350; // debajo de barrios y defensas
+  map.createPane("calles").style.cssText += "z-index:360;pointer-events:none";
+  map.createPane("nombresCalles").style.cssText += "z-index:450;pointer-events:none"; // por encima de los bordes de barrios
+  const enCelular = () => innerWidth < 900;
+  const acostado = () => enCelular() && innerWidth >= 560 && innerHeight <= 480;
+  // El panel tapa parte del mapa: los encuadres usan solo lo que queda a la vista
+  const margen = () => {
+    const alto = est.hoja ? $("hoja").offsetHeight + ($("panel").hidden ? 0 : $("panel").offsetHeight + 8) : $("panel").offsetHeight;
+    if (acostado()) return { paddingTopLeft: [$("panel").hidden ? 12 : 360, 60], paddingBottomRight: [est.hoja ? 336 : 12, 12] };
+    return enCelular()
+      ? { paddingTopLeft: [12, 70], paddingBottomRight: [12, alto + 16] }
+      : { paddingTopLeft: [410, 30], paddingBottomRight: [est.hoja ? 410 : 30, 30] };
+  };
+  map.setMaxBounds(L.latLngBounds(G.bounds_wgs84).pad(.4));
+  const CIUDAD = [[-26.222, -58.232], [-26.143, -58.148]];
+
+  const bases = {
+    satelite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18 })
+  };
+
+  function decodificar(b64) {
+    return new Promise((ok, mal) => {
+      const img = new Image();
+      img.onerror = mal;
+      img.onload = () => {
+        const cv = document.createElement("canvas");
+        cv.width = W; cv.height = H;
+        const cx = cv.getContext("2d", { willReadFrequently: true });
+        cx.drawImage(img, 0, 0);
+        const d = cx.getImageData(0, 0, W, H).data, sal = new Int16Array(W * H), corr = Math.round(G.offset_m * 100);
+        for (let i = 0, p = 0; i < sal.length; i++, p += 4) sal[i] = d[p + 2] < 128 ? SIN_DATO : ((d[p] << 8) | d[p + 1]) - corr;
+        ok(sal);
+      };
+      img.src = "data:image/webp;base64," + b64;
+    });
+  }
+
+  // Lienzo georreferenciado: sigue al mapa al mover y al hacer zoom
+  const Lienzo = L.Layer.extend({
+    initialize(cv, z) { this.cv = cv; this.b = L.latLngBounds(G.bounds_wgs84); cv.style.cssText = `position:absolute;pointer-events:none;z-index:${z}`; },
+    onAdd(mp) { mp.getPane("agua").appendChild(this.cv); mp.on("zoom viewreset move", this._ubicar, this); mp.on("zoomanim", this._animar, this); this._ubicar(); },
+    onRemove(mp) { this.cv.remove(); mp.off("zoom viewreset move", this._ubicar, this); mp.off("zoomanim", this._animar, this); },
+    _poner(a, b) { L.DomUtil.setPosition(this.cv, a); this.cv.style.width = b.x - a.x + "px"; this.cv.style.height = b.y - a.y + "px"; },
+    _ubicar() { this._poner(this._map.latLngToLayerPoint(this.b.getNorthWest()), this._map.latLngToLayerPoint(this.b.getSouthEast())); },
+    _animar(e) { this._poner(this._map._latLngToNewLayerPoint(this.b.getNorthWest(), e.zoom, e.center), this._map._latLngToNewLayerPoint(this.b.getSouthEast(), e.zoom, e.center)); }
+  });
+  const nuevoCanvas = () => Object.assign(document.createElement("canvas"), { width: W, height: H });
+
+  const R = DATA.rasters;
+  const zRel = await decodificar(R.z_rel);
+  const hcrit = { [est.esc]: await decodificar(R[est.esc]) };
+  // Los demás escenarios se bajan recién al elegirlos: así el mapa abre rápido y gasta menos datos
+  const VERSION_DATOS = new URL(document.querySelector('script[src^="datos_mapa"]').src).search;
+  async function cargarEscenario(k) {
+    if (hcrit[k]) return;
+    if (!R[k]) await new Promise((ok, mal) => {
+      const s = Object.assign(document.createElement("script"), { src: `datos_escenario_${k}.js${VERSION_DATOS}`, onload: ok, onerror: mal });
+      document.head.append(s);
+    });
+    hcrit[k] = await decodificar(R[k]);
+  }
+
+  // Relieve propio: es el fondo de siempre y no depende de ningún servicio
+  let relieve = null;
+  function capaRelieve() {
+    if (relieve) return relieve;
+    const cv = nuevoCanvas(), cx = cv.getContext("2d"), im = cx.createImageData(W, H), b = new Uint32Array(im.data.buffer);
+    for (let r = 0; r < H; r++) {
+      const dz = (G.dz_por_fila_m[r] || 0) * 100;
+      for (let c = 0; c < W; c++) {
+        const i = r * W + c, z = zRel[i];
+        if (z === SIN_DATO) { b[i] = 0xff16140b; continue; }
+        const e = c < W - 1 && zRel[i + 1] !== SIN_DATO ? zRel[i + 1] : z, s = r < H - 1 && zRel[i + W] !== SIN_DATO ? zRel[i + W] : z;
+        const luz = Math.max(.65, Math.min(1.25, 1 - (e + s - 2 * z) * .0035));
+        const t = Math.max(0, Math.min(1, ((z + dz) / 100 + CERO - 49) / 13.5));
+        b[i] = (255 << 24) | (Math.round((42 + t * 55) * luz) << 16) | (Math.round((36 + t * 70) * luz) << 8) | Math.round((20 + t * 70) * luz);
+      }
+    }
+    cx.putImageData(im, 0, 0);
+    return relieve = new Lienzo(cv, 150);
+  }
+
+  let fallas = 0;
+  // Fondo claro propio: gris parejo con un relieve suave, sin depender de internet
+  let claroCapa = null;
+  function capaClaro() {
+    if (claroCapa) return claroCapa;
+    const cv = nuevoCanvas(), cx = cv.getContext("2d"), im = cx.createImageData(W, H), b = new Uint32Array(im.data.buffer);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const i = r * W + c, z = zRel[i];
+      if (z === SIN_DATO) { b[i] = 0xffeaece9; continue; }
+      const e = c < W - 1 && zRel[i + 1] !== SIN_DATO ? zRel[i + 1] : z, luz = Math.max(.93, Math.min(1.03, 1 - (e - z) * .0012)), t = Math.max(0, Math.min(1, (z - 500) / 900));
+      b[i] = (255 << 24) | (Math.min(255, Math.round((216 + t * 14) * luz)) << 16) | (Math.min(255, Math.round((224 + t * 8) * luz)) << 8) | Math.min(255, Math.round((217 + t * 15) * luz));
+    }
+    cx.putImageData(im, 0, 0);
+    return claroCapa = new Lienzo(cv, 150);
+  }
+  function ponerBase(cual) {
+    est.base = cual;
+    fallas = 0;
+    Object.values(bases).forEach(t => map.removeLayer(t));
+    if (relieve) map.removeLayer(relieve);
+    if (claroCapa) map.removeLayer(claroCapa);
+    (bases[cual] || (cual === "claro" ? capaClaro() : capaRelieve())).addTo(map);
+    if (est.capaCalles && map.hasLayer(est.capaCalles)) est.capaCalles.dibujar();
+  }
+  bases.satelite.on("tileerror", () => { if (++fallas === 4) ponerBase("relieve"); });
+
+  // Colores del agua según la profundidad en cm
+  const PROF = [[0, [150, 222, 250]], [50, [76, 175, 230]], [100, [35, 125, 205]], [200, [40, 75, 175]], [450, [50, 30, 125]]];
+  const paleta = new Uint32Array(601);
+  for (let cm = 0; cm <= 600; cm++) {
+    let k = PROF.findIndex(p => p[0] > cm);
+    if (k < 0) k = PROF.length - 1;
+    const [c0, a] = PROF[k - 1], [c1, b] = PROF[k], t = Math.min(1, (cm - c0) / (c1 - c0));
+    const [r, g, z] = a.map((v, i) => Math.round(v + t * (b[i] - v)));
+    paleta[cm] = (195 << 24) | (z << 16) | (g << 8) | r;
+  }
+  const cvAgua = nuevoCanvas(), cxAgua = cvAgua.getContext("2d"), imAgua = cxAgua.createImageData(W, H), bufAgua = new Uint32Array(imAgua.data.buffer);
+  const capaAgua = new Lienzo(cvAgua, 260).addTo(map);
+  function pintarAgua() {
+    const hc = hcrit[est.esc], h = est.h;
+    for (let i = 0; i < bufAgua.length; i++) {
+      const v = hc[i];
+      bufAgua[i] = v !== SIN_DATO && h >= v ? paleta[Math.max(0, Math.min(600, h - zRel[i]))] : 0;
+    }
+    cxAgua.putImageData(imAgua, 0, 0);
+  }
+
+  // ---------- Barrios ----------
+  const ESTADO = {
+    mucha: { c: "var(--rojo)", hex: "#f0705f", op: .24, txt: "Más de la mitad con agua del río" },
+    parte: { c: "var(--naranja)", hex: "#f3a24d", op: .2, txt: "Una parte con agua del río" },
+    limite: { c: "var(--amarillo)", hex: "#ecd46a", op: .14, txt: "En el límite: el río podría entrar" },
+    lluvia: { c: "var(--rio)", hex: "#7f9ba0", op: .02, txt: "Sin entrada directa, pero depende de bombas" },
+    libre: { c: "#7f9ba0", hex: "#7f9ba0", op: .02, txt: "Sin entrada directa del río" }
+  };
+  const barrios = DATA.barrios.features.map(f => ({ id: String(f.properties.id), nombre: f.properties.nombre, p: f.properties, f }));
+  const porId = Object.fromEntries(barrios.map(b => [b.id, b]));
+  const HS = DATA.hs_curva_m;
+  const desde = s => Math.min(s.h_inicio_bajo, s.h_inicio_p05);
+  const hasta = s => Math.max(s.h_inicio_alto, s.h_inicio_p05);
+  function rango(lo, hi) { const a = m(lo, 1), b = m(hi, 1); return a === b ? `${a} m` : `${a} a ${b} m`; }
+
+  function situacion(id) {
+    const s = DATA.escenarios[est.esc][id], h = est.h / 100;
+    const pos = Math.max(0, Math.min(HS.length - 1.001, (h - HS[0]) / (HS[1] - HS[0]))), i = Math.floor(pos);
+    const pct = s.curva_pct[i] + (pos - i) * (s.curva_pct[i + 1] - s.curva_pct[i]);
+    // Mientras la altura esté dentro del margen de error se dice "en el límite", no que entra
+    const entra = h >= hasta(s);
+    const clave = entra && pct >= 50 ? "mucha" : entra && pct >= 2 ? "parte" : h >= desde(s) ? "limite" : h >= s.h_bloqueo_pluvial && est.esc !== "E0" ? "lluvia" : "libre";
+    return { s, pct, clave, ...ESTADO[clave] };
+  }
+
+  const gBarrios = L.layerGroup().addTo(map), gNombres = L.layerGroup().addTo(map), gAvenidas = L.layerGroup().addTo(map), gDefensas = L.layerGroup().addTo(map), gDebiles = L.layerGroup().addTo(map), gRuta = L.layerGroup().addTo(map);
+  const etiquetas = [];
+  barrios.forEach(b => {
+    b.capa = L.geoJSON(b.f, { style: { weight: 1 } }).addTo(gBarrios);
+    b.capa.on("click", ev => { L.DomEvent.stopPropagation(ev); if (est.hoja !== "reportar" && abrirCuadra(ev.latlng)) return; abrirBarrio(b.id, ev.latlng); });
+    const e = L.marker([b.p.label_lat, b.p.label_lon], { interactive: false, icon: L.divIcon({ className: "nombre", html: b.nombre.replace(/ \(.*\)/, ""), iconSize: [120, 16], iconAnchor: [60, 8] }) });
+    e.ha = b.p.area_ha; e.ancho = b.nombre.replace(/ \(.*\)/, "").length * 6.3 + 6;
+    etiquetas.push(e);
+  });
+  etiquetas.sort((a, b) => b.ha - a.ha);
+  // Muestra primero los barrios grandes y oculta los nombres que se pisarían
+  function ordenarNombres() {
+    const puestos = [], z = map.getZoom();
+    etiquetas.forEach(e => {
+      const p = map.latLngToLayerPoint(e.getLatLng());
+      const libre = z >= 12 && (z >= 13 || e.ha >= 40) && !puestos.some(q => Math.abs(q.x - p.x) < (q.a + e.ancho) / 2 && Math.abs(q.y - p.y) < 17);
+      if (libre) { puestos.push({ x: p.x, y: p.y, a: e.ancho }); e.addTo(gNombres); } else gNombres.removeLayer(e);
+    });
+    document.body.classList.toggle("lejos", z < 14);
+  }
+
+  const bombas = [];
+  // Numeración del plano de la Dirección Provincial de Vialidad, publicado por La Mañana el 28/12/2026
+  const VIALIDAD = { B3: "B1", B2: "B2", "B10-B": "B4", B9: "B5", "B10-A": "B6", B11: "B7", B4: "B8", B1: "B9", B8: "B10", B7: "B11", B5: "B12", B6: "D2", B12: "D3" };
+  const DE_VIALIDAD = [["B3", -26.20036, -58.16579], ["D1", -26.16061, -58.17269], ["D4", -26.21495, -58.20889], ["D5", -26.21278, -58.20718], ["D6", -26.21008, -58.21569], ["D7", -26.21221, -58.20043]];
+  const queHace = c => c[0] === "B" ? "Estación de bombeo y descargador." : "Descargador por gravedad, sin bomba en el plano: con el río alto el agua no sale sola por acá.";
+  const LA_MANANA = ["Urbanización San Isidro", "El Porvenir", "San Juan", "Fachini", "La Floresta", "Belgrano", "El Resguardo", "San Agustín", "El Palomar", "Las Orquídeas", "Los Inmigrantes", "Stella Maris", "Sagrado Corazón de María", "San Juan Bautista", "Santa Rosa", "Villa Hermosa", "San José Obrero", "Bernardino Rivadavia (Lote 4)", "Villa del Carmen", "Laura Vicuña"];
+  const URL_LM = "https://www.instagram.com/p/DhhLXeehjSf/";
+  DATA.defensas.features.forEach(f => {
+    const p = f.properties;
+    if (p.tipo === "barrera") {
+      L.geoJSON(f, { style: { color: "#f0b75e", weight: 3, opacity: .9, dashArray: p.altura_supuesta ? "5 6" : null } })
+        .bindPopup(`<b>${p.nombre}</b><br>El agua la pasaría con unos ${rango(p.h_baja, p.h_alta)} en el puerto.<br>${p.sin_confirmar ? "El láser satelital la midió más baja en la explanada del puerto de cargas. Una foto publicada el 28/12 muestra ahí una barrera provisoria de bolsones. No sabemos si la cierra por completo." : p.por_video ? "Altura estimada con un video del 23/12, sin medir: puede ser algo más alta o más baja." : p.altura_supuesta ? "Altura supuesta: el láser no midió este tramo." : "Altura medida con láser satelital."}`).addTo(gDefensas);
+    } else if (p.tipo === "estacion_bombeo") {
+      const [lon, lat] = f.geometry.coordinates;
+      bombas.push(L.marker([lat, lon], { icon: L.divIcon({ className: "", html: `<span class="bomba">${p.codigo}</span>`, iconSize: [30, 16] }) }).bindPopup(`<b>${p.nombre}</b><br>En el plano de Vialidad figura como ${VIALIDAD[p.codigo]}. ${queHace(VIALIDAD[p.codigo])}<br><small>No sabemos si hoy funciona.</small>`));
+    }
+  });
+  DE_VIALIDAD.forEach(([c, lat, lon]) => bombas.push(L.marker([lat, lon], { icon: L.divIcon({ className: "", html: `<span class="bomba vialidad${c[0] === "D" ? " descarga" : ""}">${c}<span class="vial"> Vialidad</span></span>`, iconSize: [62, 16] }) }).bindPopup(`<b>${c === "B3" ? "Bombeo B3, San José Obrero" : "Descargador " + c}</b><br>${queHace(c)}<br><small>Numeración de Vialidad. Ubicación aproximada (unos 100 a 300 m), copiada del plano. No sabemos si hoy funciona.</small>`)));
+  const gBombas = L.layerGroup(bombas).addTo(map);
+  map.on("zoomend", ordenarNombres);
+
+  DATA.avenidas.forEach(a => a.lineas.forEach(l => L.polyline(l, { color: "#c3a6ff", weight: 4, opacity: .85 })
+    .bindPopup(`<b>${a.nombre}</b><br>${a.nombre === "Av. Costanera" ? "Cruza el bañado sobre un terraplén. Entre el puente del riacho y la rotonda no hay mediciones: puede haber partes más bajas." : `${a.borde ? "Va por el borde alto de la barranca, varios metros arriba del bañado" : "La calzada está más alta que las calles vecinas"}, y frena el agua.`}<br>El agua la pasaría con unos ${rango(a.h_baja, a.h_alta)} en el puerto.`).addTo(gAvenidas)));
+
+  // ---------- Lugares por donde entraría el agua ----------
+  // Los puntos débiles de la defensa y los demás pasos que calculó el modelo: umbrales con terreno más bajo detrás
+  const debiles = DATA.puntos_debiles;
+  debiles.forEach(d => { if (d.linea) L.polyline(d.linea, { color: "#ff5a43", weight: 5, dashArray: "3 8", interactive: false }).addTo(gDebiles); });
+  const nombreDebil = d => d.cauce ? `${d.cauce}, puente de ${d.nombre}` : d.nombre;
+  const lugaresDe = {};
+  function lugares() {
+    if (lugaresDe[est.esc]) return lugaresDe[est.esc];
+    const lista = [...(est.esc === "E2" ? debiles : []), ...DATA.entradas[est.esc]].map(d => ({
+      nombre: d.cauce ? nombreDebil(d) : d.nombre, ll: L.latLng(d.lat, d.lon), cm: Math.round(d.h_entrada * 100), cerrado: d.h_cerrado && Math.round(d.h_cerrado * 100), barrios: d.barrios, tipo: d.tipo, debil: !!QUE_ES[d.tipo]
+    }));
+    lista.forEach(q => {
+      q.marca = L.marker(q.ll, { alt: `Entrada de agua: ${q.nombre}`, icon: L.divIcon({ className: "", html: `<span class="lugar"><i>!</i><em></em></span>`, iconSize: [44, 44], iconAnchor: [22, 22] }) }).on("click", () => abrirLugar(q));
+    });
+    return lugaresDe[est.esc] = lista.sort((a, c) => a.cm - c.cm);
+  }
+  // Un paso sin confirmar se da por cerrado: hasta esa altura solo "podría entrar"
+  const estadoLugar = (q, h = est.h) => h >= (q.cerrado || q.cm) ? "entra" : h >= q.cm - MARGEN ? "limite" : "lejos";
+  const alturaLugar = q => q.cerrado ? rango(q.cm / 100, q.cerrado / 100) : `${m(q.cm / 100, 1)} m`;
+  const CARTEL = { entra: "Entraría agua", limite: "Podría entrar" };
+  function pintarLugares() {
+    Object.entries(lugaresDe).forEach(([k, l]) => { if (k !== est.esc) l.forEach(q => gDebiles.removeLayer(q.marca)); });
+    // Primero los más urgentes; los que se pisarían en la pantalla se muestran al acercarse
+    const orden = { entra: 0, limite: 1, lejos: 2 }, puestos = [];
+    lugares().map(q => ({ q, e: estadoLugar(q) })).sort((a, b) => orden[a.e] - orden[b.e] || b.q.barrios.length - a.q.barrios.length).forEach(({ q, e }) => {
+      const p = map.latLngToLayerPoint(q.ll), elegido = q === est.lugar;
+      const ver = elegido || (e !== "lejos" || q.debil) && !puestos.some(o => Math.abs(o.x - p.x) < 34 && Math.abs(o.y - p.y) < 34);
+      if (!ver) { gDebiles.removeLayer(q.marca); return; }
+      puestos.push(p);
+      q.marca.setZIndexOffset(900 - 300 * orden[e]).addTo(gDebiles);
+      const el = q.marca.getElement()?.firstChild;
+      if (!el) return;
+      el.className = `lugar ${e}${elegido ? " elegido" : ""}`;
+      el.lastChild.textContent = CARTEL[e] || "";
+    });
+    $("map").classList.toggle("sin-carteles", map.getZoom() < 14);
+  }
+  map.on("zoomend", pintarLugares);
+  // ---------- Confirmado por noticias ----------
+  // reportes.json lo escribe la tarea programada; validar_reportes.py exige dos medios distintos o una fuente oficial (tipo "lugar", a mano: uno)
+  const DIAS_VIGENCIA = 4;
+  const limpio = t => String(t ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const gConf = L.layerGroup().addTo(map);
+  const DIBUJO = { inundado: '<svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6M7 10v5M17 10v5M3 19c2 0 2-1.5 4.5-1.5S10 19 12 19s2.5-1.5 4.5-1.5S19 19 21 19"/></svg>', critico: "!", video: '<svg viewBox="0 0 24 24"><path d="M3 7h12v10H3zM15 11l6-3v8l-6-3"/></svg>', seco: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
+  DIBUJO.lugar = DIBUJO.inundado; // un punto que no es barrio, cargado a mano
+  const ROTULO = { inundado: "Con agua", lugar: "Con agua", critico: "Punto crítico", video: "Video sin confirmar" };
+  // "corte": true en un "lugar" = calle cortada sin agua confirmada
+  const rotulo = r => r.corte ? "Cortado al tránsito" : ROTULO[r.tipo], dibujo = r => r.corte ? "!" : DIBUJO[r.tipo] || "!";
+  let reportes = [];
+  const ultima = r => r.fuentes.map(f => f.fecha).sort().pop();
+  function fichaReporte(r) {
+    return `<div class="reporte"><b>${r.tipo === "video" ? "Según un video en redes, sin confirmar," : r.tipo === "lugar" ? `${rotulo(r)}, según un medio local,` : `${ROTULO[r.tipo]}, según noticias`} del ${fechaCorta(ultima(r))}</b>
+      <p>${limpio(r.que)}${r.tipo === "inundado" ? " El ícono marca el barrio, no el lugar exacto ni hasta dónde llega el agua." : ""}</p>${r.nombre === RIBERENA ? `<button class="enlace lleno avisarRiberena">Contá cómo está el agua ahí</button>` : ""}${r.causa ? `<p class="chico"><b>Causa informada:</b> ${limpio(r.causa)}</p>` : ""}${r.modelo ? `<p class="chico"><b>Lo que calcula el mapa:</b> ${limpio(r.modelo)}</p>` : ""}${r.disputa ? `<p class="chico"><b>Hay versiones distintas:</b> ${limpio(r.disputa)}</p>` : ""}
+      ${r.fuentes.map(f => `<a class="chico" href="${limpio(f.url)}" target="_blank" rel="noopener">${limpio(f.medio)}, ${fechaCorta(f.fecha)}</a>`).join("")}</div>`;
+  }
+  // La ficha se dibuja en varias hojas: el botón se atiende desde el contenedor
+  $("cuerpo").addEventListener("click", e => { if (e.target.closest(".avisarRiberena")) abrirAviso(RIBERENA, [5, 6, 7, 8, 9]); });
+  // ---------- Reportes de vecinos ----------
+  // reportes_gente.json lo escribe la tarea programada después de revisar cada envío (validar_reportes_gente.py).
+  // interruptor_reportes.json se cambia a mano y se lee directo del repositorio, así corta en minutos:
+  // recibir = botones para mandar un reporte; mostrar = reportes ya publicados. Si no se puede leer, quedan apagados.
+  const URL_INTERRUPTOR = "https://raw.githubusercontent.com/santidkk-adkx/rio-formosa/main/mapa/interruptor_reportes.json";
+  const PASA = ["Hay agua en la calle", "Hay agua en casas", "El agua está cerca, todavía no entró", "Se rompió o filtra una defensa", "No anda una bomba o un desagüe", "El agua ya bajó"];
+  const REDES = ["instagram.com", "facebook.com", "fb.watch", "tiktok.com", "youtube.com", "youtu.be", "x.com", "twitter.com", "threads.net", "threads.com"];
+  const FORM_REPORTE = { url: "https://docs.google.com/forms/d/e/1FAIpQLSePwJM28NbbuaPlaPim04eDCMv3-pvz4QgcoSIqw1eGh8tK4A/viewform", punto: "entry.727389016", pasa: "entry.1094242620", enlace: "entry.779957883", comentario: "entry.734673861" };
+  const gGente = L.layerGroup().addTo(map), gReporte = L.layerGroup().addTo(map);
+  let gente = [], recibir = false;
+  function enlaceDeRed(t) {
+    try {
+      const u = new URL(t);
+      return u.protocol === "https:" && REDES.some(d => u.hostname === d || u.hostname.endsWith("." + d));
+    } catch (_) { return false; }
+  }
+  // Una rotura no se da por hecha con el aviso de un vecino: en el mapa va con otras palabras que en el formulario
+  const ROTURA = "Se rompió o filtra una defensa";
+  const SECO = "Dicen que acá no hay agua"; // no está en el formulario: se carga a mano
+  const loQuePasa = r => r.pasa === ROTURA ? "Posible filtración en una defensa, sin confirmación oficial" : r.pasa;
+  const fichaGente = r => `<div class="reporte gente"><b>${limpio(loQuePasa(r))}</b>
+      <p class="chico">Reporte de un vecino del ${fechaCorta(r.fecha)}, sin confirmar.${r.pasa === ROTURA ? " Para saber qué pasa ahí, consultá a Defensa Civil (103)." : ""}</p>${r.comentario ? `<p>“${limpio(r.comentario)}”</p>` : ""}
+      ${r.enlace ? `<a class="chico" href="${limpio(r.enlace)}" target="_blank" rel="noopener noreferrer nofollow">Ver la publicación</a>` : ""}</div>`;
+  async function cargarGente() {
+    const leer = async u => { const r = await fetch(u, { cache: "no-cache", signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+    let llave = {}, datos = { reportes: [] };
+    try { llave = await leer(URL_INTERRUPTOR); if (llave.mostrar === true) datos = await leer("https://raw.githubusercontent.com/santidkk-adkx/rio-formosa/main/mapa/reportes_gente.json"); } catch (_) { /* queda apagado */ }
+    recibir = llave.recibir === true;
+    $("btnReportar").hidden = !recibir;
+    gente = datos.reportes.filter(r => [...PASA, SECO].includes(r.pasa) && r.lat && r.lon && (Date.now() - new Date(r.fecha + "T12:00:00-03:00")) / 864e5 < DIAS_VIGENCIA + .5 && (!r.enlace || enlaceDeRed(r.enlace)))
+      .map(r => { const ll = L.latLng(r.lat, r.lon); return { ...r, ll, b: barrios.find(x => contiene(x.f.geometry, ll)) }; });
+    gGente.clearLayers();
+    gente.forEach(r => L.marker(r.ll, { zIndexOffset: 1100, alt: `Reporte de un vecino, sin confirmar: ${loQuePasa(r)}`, icon: L.divIcon({ className: "", html: `<span class="conf gente"><i>${DIBUJO[r.pasa === SECO ? "seco" : r.enlace ? "video" : "inundado"]}</i><em>Vecino, ${fechaCorta(r.fecha)}</em></span>`, iconSize: [44, 44], iconAnchor: [22, 22] }) })
+      .on("click", () => {
+        est.barrio = null;
+        titulo(r.b ? r.b.nombre : "Reporte de un vecino");
+        $("cuerpo").innerHTML = fichaGente(r) + `<p class="chico">Cada reporte se revisa antes de publicarse, para sacar lo que no corresponde, pero nadie comprobó en el lugar que sea cierto. Se borra solo a los ${DIAS_VIGENCIA} días.</p>`;
+        abrirHoja("reportes");
+        map.fitBounds(r.ll.toBounds(1300), { ...margen(), maxZoom: 15 });
+      }).addTo(gGente));
+    if (est.hoja === "barrio") dibujarBarrio();
+  }
+  setInterval(cargarGente, 30 * 6e4);
+
+  // El vecino toca el punto en el mapa, completa acá y lo manda desde un formulario de Google ya cargado
+  const enElMapa = ll => ll.lat > -26.292 && ll.lat < -26.086 && ll.lng > -58.308 && ll.lng < -58.122; // igual que CIUDAD en validar_reportes.py
+  function ponerPunto(ll) {
+    if (!enElMapa(ll)) { $("puntoReporte").textContent = "Ese punto queda fuera del mapa. Tocá uno dentro de la ciudad."; return; }
+    const b = barrios.find(x => contiene(x.f.geometry, ll));
+    est.reporte = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}${b ? ` (${b.nombre})` : ""}`;
+    gReporte.clearLayers();
+    L.circleMarker(ll, { radius: 9, color: "#fff", weight: 3, fillColor: "#e02d1b", fillOpacity: 1 }).addTo(gReporte);
+    $("puntoReporte").innerHTML = `<b>Punto marcado${b ? ` en ${b.nombre}` : ""}.</b> Si no es ahí, tocá otro lugar del mapa.`;
+    revisarReporte();
+  }
+  function revisarReporte() {
+    const enlace = $("enlaceReporte").value.trim(), mal = enlace && !enlaceDeRed(enlace);
+    $("enlaceMal").hidden = !mal;
+    $("enviarReporte").disabled = !est.reporte || !document.querySelector("[name=pasa]:checked") || mal;
+  }
+  function abrirReportar(ll) {
+    est.barrio = est.punto = est.reporte = null;
+    gRuta.clearLayers(); gReporte.clearLayers();
+    titulo("Sumá tu reporte");
+    $("cuerpo").innerHTML = `
+      <p id="puntoReporte" aria-live="polite"><b>Tocá en el mapa el lugar exacto.</b> Podés acercarlo con dos dedos.</p>
+      <button class="enlace" id="gpsReporte">Usar mi ubicación</button>
+      <h3>¿Qué pasa ahí?</h3>
+      ${PASA.map(t => `<label class="op"><input type="radio" name="pasa" value="${t}" />${t}</label>`).join("")}
+      <label class="campo">Enlace a la publicación con el video (opcional)<input id="enlaceReporte" type="url" inputmode="url" placeholder="https://www.instagram.com/…" autocomplete="off" /></label>
+      <p class="chico" id="enlaceMal" hidden>El enlace tiene que empezar con https:// y ser de Instagram, Facebook, TikTok, YouTube, X o Threads.</p>
+      <label class="campo">Comentario (opcional)<input id="comentarioReporte" type="text" maxlength="200" autocomplete="off" /></label>
+      <button class="enlace lleno" id="enviarReporte" disabled>Seguir en el formulario</button>
+      <p class="chico" id="faltaEnviar" role="status"></p>
+      <p class="chico">Se abre un formulario de Google con todo cargado: ahí tocá Enviar. El punto y lo que escribas van a ser públicos, así que no pongas nombres ni teléfonos. Se revisa antes de publicarse, puede tardar unas horas y sale como reporte sin confirmar. No es un canal de emergencias: si hay peligro, llamá al 103.</p>`;
+    abrirHoja("reportar");
+    $("cuerpo").querySelectorAll("input").forEach(i => i.addEventListener("input", revisarReporte));
+    $("gpsReporte").addEventListener("click", () => {
+      const aviso = t => { if ($("puntoReporte")) $("puntoReporte").textContent = t; };
+      if (!navigator.geolocation) return aviso("Este navegador no permite usar la ubicación. Tocá el lugar en el mapa.");
+      navigator.geolocation.getCurrentPosition(p => {
+        if (est.hoja !== "reportar") return;
+        const yo = L.latLng(p.coords.latitude, p.coords.longitude);
+        ponerPunto(yo);
+        if (enElMapa(yo)) map.fitBounds(yo.toBounds(600), { ...margen(), maxZoom: 16 });
+      }, () => aviso("No se pudo obtener tu ubicación. Tocá el lugar en el mapa."), { enableHighAccuracy: true, timeout: 10000 });
+    });
+    $("enviarReporte").addEventListener("click", () => {
+      const q = new URLSearchParams({ usp: "pp_url", [FORM_REPORTE.punto]: est.reporte, [FORM_REPORTE.pasa]: document.querySelector("[name=pasa]:checked").value,
+        [FORM_REPORTE.enlace]: $("enlaceReporte").value.trim(), [FORM_REPORTE.comentario]: $("comentarioReporte").value.trim() });
+      open(`${FORM_REPORTE.url}?${q}`, "_blank", "noopener");
+      $("faltaEnviar").innerHTML = "<b>Falta un paso: tocá Enviar en el formulario que se abrió.</b>";
+    });
+    if (ll) { ponerPunto(ll); map.fitBounds(ll.toBounds(600), { ...margen(), maxZoom: 16 }); }
+  }
+  $("btnReportar").addEventListener("click", () => abrirReportar());
+
+  function abrirReportes(solo) {
+    est.barrio = null;
+    titulo(solo ? solo.titulo : "Lo que se informó");
+    $("cuerpo").innerHTML = (solo ? [solo] : reportes).map(r => (solo ? "" : `<h3>${limpio(r.titulo)}</h3>`) + fichaReporte(r)).join("")
+      + `<p class="chico">Se marca solo lo que publican dos medios locales distintos o un organismo oficial; un lugar que no es barrio puede tener uno solo, revisado a mano. Los videos de redes van aparte, con borde punteado y como sin confirmar. Puede haber otros lugares con agua que todavía no salieron en las noticias.</p>`;
+    abrirHoja("reportes");
+    if (solo) map.fitBounds(solo.ll.toBounds(1300), { ...margen(), maxZoom: 15 });
+  }
+  async function cargarReportes() {
+    let datos;
+    try {
+      const r = await fetch("https://raw.githubusercontent.com/santidkk-adkx/rio-formosa/main/mapa/reportes.json", { cache: "no-cache", signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return;
+      datos = await r.json();
+    } catch (_) { return; } // sin el archivo, el mapa muestra solo lo calculado
+    reportes = datos.reportes.filter(r => (Date.now() - new Date(ultima(r) + "T12:00:00-03:00")) / 864e5 < DIAS_VIGENCIA + .5 && r.fuentes.every(f => f.url.startsWith("https://"))).map(r => {
+      const b = barrios.find(x => x.nombre === r.barrio), e = DATA.defensas.features.find(f => f.properties.codigo === r.punto && r.punto);
+      return { ...r, b, titulo: b ? b.nombre : r.nombre, ll: b ? L.latLng(b.p.label_lat, b.p.label_lon) : e ? L.latLng(e.geometry.coordinates[1], e.geometry.coordinates[0]) : ["video", "lugar"].includes(r.tipo) && L.latLng(r.lat, r.lon) };
+    }).filter(r => r.ll);
+    gConf.clearLayers();
+    reportes.forEach(r => {
+      L.marker(r.ll, { zIndexOffset: 1200, alt: `${r.tipo === "video" ? "Video sin confirmar" : "Confirmado por noticias"}: ${r.titulo}`, icon: L.divIcon({ className: "", html: `<span class="conf ${r.tipo === "video" ? "video" : ""}"><i>${dibujo(r)}</i><em>${rotulo(r)}, ${fechaCorta(ultima(r))}</em></span>`, iconSize: [44, 44], iconAnchor: [22, r.b ? 46 : 22] }) })
+        .on("click", () => r.b ? abrirBarrio(r.b.id) : abrirReportes(r)).addTo(gConf);
+    });
+    const n = reportes.filter(r => r.b).length, u = reportes.filter(r => r.tipo === "lugar" && !r.corte).length, c = reportes.filter(r => r.corte).length, k = reportes.filter(r => r.tipo === "critico").length, v = reportes.filter(r => r.tipo === "video").length;
+    $("btnConf").hidden = !reportes.length;
+    $("conf").textContent = [(n || u || k || c) && "Confirmado por noticias: " + [(n || u) && [n && `${n} ${n === 1 ? "barrio" : "barrios"}`, u && `${u} ${u === 1 ? "lugar" : "lugares"}`].filter(Boolean).join(" y ") + " con agua", k && `${k} ${k === 1 ? "punto crítico" : "puntos críticos"}`, c && `${c} ${c === 1 ? "corte" : "cortes"} de calle`].filter(Boolean).join(", "), v && `${v} ${v === 1 ? "video" : "videos"} sin confirmar`].filter(Boolean).join(". ");
+    if (est.hoja === "barrio") dibujarBarrio();
+  }
+  $("btnConf").addEventListener("click", () => abrirReportes());
+  setInterval(cargarReportes, 30 * 6e4);
+
+  // Después de una semana casi no hay antecedentes en esta crecida: esos días se muestran, pero avisando
+  const INCIERTO = 7, incierto = d => est.serie.indexOf(d) > INCIERTO;
+
+  // Primer día del pronóstico en que el río llega a esa altura
+  const llega = cm => est.serie.find(d => d.cm >= cm);
+
+  // ---------- Calles ----------
+  // Van dentro del archivo: se ven sin internet, por encima del agua y sobre cualquier fondo
+  const calles = DATA.calles.map(([nombre, ppal, lineas]) => ({
+    nombre: nombre.replace(/^Avenida /, "Av. "), ppal,
+    lineas: lineas.map(d => {
+      const pts = [];
+      for (let i = 0, x = 0, y = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; pts.push(L.CRS.EPSG3857.project(L.latLng(y / 1e5, x / 1e5))); }
+      return { pts, b: L.bounds(pts) };
+    })
+  })).sort((a, b) => a.ppal - b.ppal);
+
+  const CapaCalles = L.Layer.extend({
+    onAdd(mp) {
+      this.cvs = ["calles", "nombresCalles"].map(p => {
+        const cv = document.createElement("canvas");
+        cv.style.position = "absolute";
+        return mp.getPane(p).appendChild(cv);
+      });
+      mp.on("moveend resize", this.dibujar, this).on("zoomstart", this._ocultar, this);
+      this.dibujar();
+    },
+    onRemove(mp) { this.cvs.forEach(cv => cv.remove()); mp.off("moveend resize", this.dibujar, this).off("zoomstart", this._ocultar, this); },
+    _ocultar() { this.cvs.forEach(cv => { cv.style.visibility = "hidden"; }); },
+    dibujar() {
+      const mp = this._map, z = mp.getZoom(), tam = mp.getSize(), borde = 120, dpr = Math.min(2, devicePixelRatio || 1);
+      const ancho = tam.x + 2 * borde, alto = tam.y + 2 * borde, origen = mp.containerPointToLayerPoint([-borde, -borde]);
+      const [cx, cxN] = this.cvs.map(cv => {
+        cv.width = ancho * dpr; cv.height = alto * dpr;
+        cv.style.width = ancho + "px"; cv.style.height = alto + "px"; cv.style.visibility = "";
+        L.DomUtil.setPosition(cv, origen);
+        const c = cv.getContext("2d");
+        c.scale(dpr, dpr); c.lineJoin = c.lineCap = "round";
+        return c;
+      });
+      const nw = L.CRS.EPSG3857.project(mp.layerPointToLatLng(origen)), k = 256 * 2 ** z / (2 * Math.PI * 6378137);
+      const vista = L.bounds([nw.x, nw.y - alto / k], [nw.x + ancho / k, nw.y]);
+      const claro = est.base === "satelite", dia = est.base === "claro";
+      const visibles = [];
+      calles.forEach(c => {
+        if (!c.ppal && z < 14) return;
+        cx.beginPath();
+        c.lineas.forEach(l => {
+          if (!l.b.intersects(vista)) return;
+          const q = l.pts.map(p => [(p.x - nw.x) * k, (nw.y - p.y) * k]);
+          q.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]));
+          visibles.push({ c, q });
+        });
+        cx.strokeStyle = c.ppal ? "rgba(233,241,241,.62)" : "rgba(220,233,234,.34)";
+        cx.lineWidth = c.ppal ? Math.max(1, (z - 11) * .65) : Math.max(.7, (z - 13) * .6);
+        if (dia) { const w = cx.lineWidth * (z >= 14 ? 2 : 1.2); cx.strokeStyle = "#aab4b2"; cx.lineWidth = w + 1.4; cx.stroke(); cx.strokeStyle = c.ppal ? "#fff7dc" : "#fff"; cx.lineWidth = w; }
+        cx.stroke();
+      });
+
+      // Nombres a lo largo de cada calle, sin pisarse entre sí ni con los de los barrios
+      const ocupado = [];
+      if (map.hasLayer(gNombres)) gNombres.eachLayer(e => {
+        const p = mp.latLngToLayerPoint(e.getLatLng()).subtract(origen);
+        for (let x = -e.ancho / 2; x <= e.ancho / 2; x += 10) ocupado.push([p.x + x, p.y, 13]);
+      });
+      cxN.textAlign = "center"; cxN.textBaseline = "middle"; cxN.strokeStyle = dia ? "rgba(255,255,255,.95)" : claro ? "rgba(0,0,0,.85)" : "rgba(11,20,22,.9)"; cxN.lineWidth = 3;
+      visibles.reverse().forEach(({ c, q }) => {
+        if (!c.nombre || z < (c.ppal ? 14 : 15)) return;
+        cxN.font = `${c.ppal ? 600 : 400} ${z >= 16 ? 12 : 11}px system-ui, sans-serif`;
+        cxN.fillStyle = dia ? "#24363a" : c.ppal ? "#fff" : "#dbe6e7";
+        const largo = cxN.measureText(c.nombre).width, ac = [0];
+        for (let i = 1; i < q.length; i++) ac.push(ac[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+        const total = ac[ac.length - 1];
+        const en = d => { let i = 1; while (i < ac.length - 1 && ac[i] < d) i++; const t = (d - ac[i - 1]) / (ac[i] - ac[i - 1] || 1); return [q[i - 1][0] + t * (q[i][0] - q[i - 1][0]), q[i - 1][1] + t * (q[i][1] - q[i - 1][1])]; };
+        for (let d = largo / 2 + 4; d + largo / 2 + 4 <= total;) {
+          const a = en(d - largo / 2), b = en(d + largo / 2), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+          const recta = Math.hypot(b[0] - a[0], b[1] - a[1]) > largo * .98;
+          const zonas = [];
+          for (let t = 0, n = Math.ceil(largo / 10); t <= n; t++) zonas.push([a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n, 8]);
+          const afuera = x < 0 || y < 0 || x > ancho || y > alto;
+          if (afuera || !recta || zonas.some(p => ocupado.some(o => Math.abs(o[0] - p[0]) < o[2] + p[2] && Math.abs(o[1] - p[1]) < o[2] + p[2]))) { d += 25; continue; }
+          ocupado.push(...zonas);
+          let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          if (Math.abs(ang) > Math.PI / 2) ang += Math.PI;
+          cxN.save(); cxN.translate(x, y); cxN.rotate(ang); cxN.strokeText(c.nombre, 0, 0); cxN.fillText(c.nombre, 0, 0); cxN.restore();
+          d += largo + 260;
+        }
+      });
+    }
+  });
+  const capaCalles = est.capaCalles = new CapaCalles();
+
+  // ---------- Lluvia en las calles ----------
+  // Tendencia de cada tramo a juntar agua con la lluvia elegida. No es una medición ni dice si se puede pasar.
+  const NIVELES = [["Muy alta", "#00493f", 1.5], ["Alta", "#0a8570", 1.3], ["Media", "#3dbb9f", 1.1], ["Moderada", "#94d8c6", .9]], BOMBAS = "#b0741a";
+  const DESAGUE = { 30: "Funcionan bien", 15: "Funcionan a medias", 0: "Parados o tapados" };
+  const URL_LLUVIA = "https://api.open-meteo.com/v1/forecast?latitude=-26.18&longitude=-58.18&daily=precipitation_sum&timezone=America%2FArgentina%2FBuenos_Aires&forecast_days=10";
+  let tramos = null, diasLluvia = null, errorLluvia = false;
+  est.lluvia = null; est.desague = 15;
+  // Lugares que la prensa nombró con agua por lluvia. Son hechos publicados, no cálculo.
+  const ANTECEDENTES = [
+    { n: "Av. Kirchner y Miguel Ovejero", ll: [-26.18021, -58.18832], t: "Marzo de 2025: entre 80 y 103 mm en unas tres horas, según la fuente.", u: "https://www.expresdiario.com.ar/temporal-de-lluvia-azoto-ayer-la-ciudad-de-formosa-y-dejo-anegada-varias-calles/", m: "Diario Exprés" },
+    { n: "Vicente Posadas y Jonas Salk", ll: [-26.16981, -58.17524], t: "Marzo de 2025: más de 80 mm.", u: "https://www.guauformosa.com.ar/noticias/2025/03/25/28688-lluvia-intensa-mas-de-80mm-en-solo-15-minutos", m: "Guaú Formosa" },
+    { n: "Coronel Bogado y Brizuela", ll: [-26.17247, -58.17168], t: "Marzo de 2025: más de 80 mm.", u: "https://www.guauformosa.com.ar/noticias/2025/03/25/28688-lluvia-intensa-mas-de-80mm-en-solo-15-minutos", m: "Guaú Formosa" },
+    { n: "Hipólito Yrigoyen y Jujuy", ll: [-26.1907, -58.18003], t: "18 de diciembre de 2026: unos 95 mm en menos de dos horas.", u: "https://www.diariotag.com/201834-inundaciones-en-formosa-mas-de-2000-familias-evacuadas-por-la-crecida", m: "Diario TAG" },
+    { n: "Corrientes y 9 de Julio", ll: [-26.17904, -58.17695], t: "Octubre de 2026: unos 50 mm en 12 horas, anegamiento transitorio.", u: "https://www.prensalibreformosa.com/41149-las-intensas-lluvias-pusieron-a-prueba-a-formosa-norberto-jofre-destaco-que-los-desagues-respondieron-gracias-al-mantenimiento-preventivo", m: "Prensa Libre Formosa" }
+  ];
+  const gAntec = L.layerGroup();
+  ANTECEDENTES.forEach(a => {
+    a.mk = L.marker(a.ll, { zIndexOffset: 1300, alt: "Ya se anegó con lluvia: " + a.n, icon: L.divIcon({ className: "", html: `<span class="antec"><i><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg></i></span>`, iconSize: [44, 44], iconAnchor: [22, 22] }) })
+      .bindPopup(`<b>${a.n}</b><br>Ya se anegó con lluvia. ${a.t}<br><a href="${a.u}" target="_blank" rel="noopener" style="color:#4cc3ee">${a.m}</a>`).addTo(gAntec);
+  });
+  async function cargarTramos() {
+    if (tramos) return;
+    if (!window.FORMOSA_LLUVIA) await new Promise((ok, mal) => document.head.append(Object.assign(document.createElement("script"), { src: "datos_lluvia.js", onload: ok, onerror: mal })));
+    const D = window.FORMOSA_LLUVIA, b8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const [x0, y0, x1, y1] = G.bounds_3857;
+    const lista = D.cuadras.map(([calle, ...d]) => {
+      const q = [];
+      for (let i = 0, x = 0, y = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; q.push(L.CRS.EPSG3857.project(L.latLng(y / 1e5, x / 1e5))); }
+      let km = 0;
+      for (let i = 1; i < q.length; i++) km += q[i].distanceTo(q[i - 1]);
+      const pos = p => { const f = Math.floor((y1 - p.y) / (y1 - y0) * H), c = Math.floor((p.x - x0) / (x1 - x0) * W); return f >= 0 && f < H && c >= 0 && c < W ? f * W + c : -1; };
+      // punto medio sobre la cuadra
+      let falta = km / 2, c = q[0];
+      for (let i = 1; i < q.length; i++) { const t = q[i].distanceTo(q[i - 1]); if (falta <= t) { const u = falta / (t || 1); c = L.point(q[i - 1].x + u * (q[i].x - q[i - 1].x), q[i - 1].y + u * (q[i].y - q[i - 1].y)); break; } falta -= t; }
+      return { calle: DATA.calles[calle][0], ppal: DATA.calles[calle][1], q, c, b: L.bounds(q), i: pos(c), km: km * .8974 / 1000 };
+    });
+    tramos = { lista, rios: D.rios, paso: D.paso_mm, barrio: b8(D.barrio), q: D.q.map(r => r.map(b8)) };
+  }
+  // Lluvia que queda sin absorber (número de curva 90) menos lo que sacan los desagües en el día
+  const exceso = mm => { const S = 25400 / 90 - 254, q = mm > .2 * S ? (mm - .2 * S) ** 2 / (mm + .8 * S) : 0; return Math.max(0, q - est.desague); };
+  const rioCercano = () => tramos.rios.reduce((m, r, i) => Math.abs(r - est.h) < Math.abs(tramos.rios[m] - est.h) ? i : m, 0);
+  const cubierta = t => t.i >= 0 && zRel[t.i] !== SIN_DATO && hcrit[est.esc][t.i] <= est.h && hcrit[est.esc][t.i] !== SIN_DATO;
+  // 0 a 3 = Muy alta a Moderada; 4 = más baja que el río; null = sin tendencia marcada
+  function nivelDe(j, lim, k) {
+    for (let n = 0; n < 4; n++) if (tramos.q[k][n][j] <= lim) return n;
+    return zRel[tramos.lista[j].i] < est.h ? 4 : null;
+  }
+  function clasificar() {
+    const k = rioCercano(), lim = Math.floor(exceso(est.lluvia) / tramos.paso), n = [0, 0, 0, 0, 0], por = {};
+    tramos.lista.forEach((t, j) => {
+      t.e = null;
+      if (!est.lluvia || t.i < 0 || zRel[t.i] === SIN_DATO || cubierta(t)) return; // sin dato, o ya la cubre el río
+      t.e = nivelDe(j, lim, k);
+      if (t.e == null) return;
+      n[t.e] += t.km;
+      const b = tramos.barrio[j];
+      if (b < 255 && t.e < 4) (por[b] ??= [0, 0, 0, 0])[t.e] += t.km;
+    });
+    return { n, por };
+  }
+  map.createPane("lluvia").style.cssText += "z-index:365;pointer-events:none";
+  const CapaLluvia = L.Layer.extend({
+    onAdd(mp) { this.cv = mp.getPane("lluvia").appendChild(document.createElement("canvas")); this.cv.style.position = "absolute"; mp.on("moveend resize", this.dibujar, this).on("zoomstart", this._ocultar, this); this.dibujar(); },
+    onRemove(mp) { this.cv.remove(); mp.off("moveend resize", this.dibujar, this).off("zoomstart", this._ocultar, this); },
+    _ocultar() { this.cv.style.visibility = "hidden"; },
+    dibujar() {
+      const mp = this._map; if (!mp || !tramos) return;
+      const z = mp.getZoom(), tam = mp.getSize(), borde = 120, dpr = Math.min(2, devicePixelRatio || 1), ancho = tam.x + 2 * borde, alto = tam.y + 2 * borde, origen = mp.containerPointToLayerPoint([-borde, -borde]), cv = this.cv;
+      cv.width = ancho * dpr; cv.height = alto * dpr; cv.style.width = ancho + "px"; cv.style.height = alto + "px"; cv.style.visibility = "";
+      L.DomUtil.setPosition(cv, origen);
+      const cx = cv.getContext("2d"), nw = L.CRS.EPSG3857.project(mp.layerPointToLatLng(origen)), k = 256 * 2 ** z / (2 * Math.PI * 6378137), g = Math.max(1.5, (z - 11) * 1.05);
+      cx.scale(dpr, dpr); cx.lineCap = "round"; cx.lineJoin = "round";
+      const vista = L.bounds([nw.x, nw.y - alto / k], [nw.x + ancho / k, nw.y]), ver = tramos.lista.filter(t => t.e != null && t.b.intersects(vista));
+      const trazar = (e, color, w) => {
+        cx.beginPath(); cx.strokeStyle = color; cx.lineWidth = w;
+        for (const t of ver) if (t.e === e) t.q.forEach((p, i) => cx[i ? "lineTo" : "moveTo"]((p.x - nw.x) * k, (nw.y - p.y) * k));
+        cx.stroke();
+      };
+      cx.setLineDash([g * .9, g * 1.7]); trazar(4, BOMBAS, Math.max(1, g * .5)); cx.setLineDash([]);
+      for (let e = 3; e >= 0; e--) { if (z >= 13) trazar(e, "rgba(255,255,255,.95)", g * NIVELES[e][2] + 2); trazar(e, NIVELES[e][1], g * NIVELES[e][2]); }
+    }
+  });
+  const capaLluvia = new CapaLluvia();
+  // Con lluvia se usa el fondo claro y se bajan los rellenos, para que las cuadras se distingan
+  function modoLluvia(si) {
+    if (document.body.classList.contains("con-lluvia") === si) return;
+    document.body.classList.toggle("con-lluvia", si);
+    if (si) { est.antes = { base: est.base, av: map.hasLayer(gAvenidas) }; ponerBase("claro"); map.removeLayer(gAvenidas); }
+    else { if (est.base === "claro") ponerBase(est.antes.base); if (est.antes.av) gAvenidas.addTo(map); }
+  }
+  // Ficha de la cuadra tocada. Devuelve false si no hay ninguna cerca
+  function abrirCuadra(ll) {
+    if (est.lluvia == null || !tramos) return false;
+    const p = L.CRS.EPSG3857.project(ll), tol = 16 * 2 * Math.PI * 6378137 / (256 * 2 ** map.getZoom());
+    let mejor = -1, dm = tol;
+    tramos.lista.forEach((t, j) => {
+      if (p.x < t.b.min.x - tol || p.x > t.b.max.x + tol || p.y < t.b.min.y - tol || p.y > t.b.max.y + tol) return;
+      for (let i = 1; i < t.q.length; i++) { const d = L.LineUtil.pointToSegmentDistance(p, t.q[i - 1], t.q[i]); if (d < dm) { dm = d; mejor = j; } }
+    });
+    if (mejor < 0) return false;
+    const t = tramos.lista[mejor], k = rioCercano(), nombre = t.calle || "Calle sin nombre";
+    let txt;
+    if (t.i < 0 || zRel[t.i] === SIN_DATO) txt = "Sin datos de terreno para esta cuadra.";
+    else if (cubierta(t)) txt = `Con el río en ${m(est.h / 100)} m, el agua del río llegaría a esta cuadra.`;
+    else {
+      const e = est.lluvia ? nivelDe(mejor, Math.floor(exceso(est.lluvia) / tramos.paso), k) : null;
+      const desde = n => { for (let mm = 5; mm <= 200; mm += 5) if (tramos.q[k][n][mejor] <= Math.floor(exceso(mm) / tramos.paso)) return mm; return null; };
+      const a = desde(3), b = desde(1);
+      txt = e != null && e < 4 ? `<b style="display:inline-block;border-left:6px solid ${NIVELES[e][1]};padding-left:6px">Tendencia ${NIVELES[e][0].toLowerCase()} a juntar agua</b> con ${est.lluvia} mm.` : `Sin tendencia marcada con ${est.lluvia} mm.`;
+      if (a) txt += `<br>Aparece como moderada desde unos ${a} mm${b ? ` y como alta desde unos ${b} mm` : ""}.`;
+      if (zRel[t.i] < est.h) txt += "<br>Está más baja que el río: el agua de lluvia no sale sin bombas.";
+    }
+    if (enCelular() && est.hoja) cerrarHoja(); // en el celular la ficha necesita el lugar
+    L.popup({ maxWidth: 260, autoPanPaddingTopLeft: [12, 150], autoPanPaddingBottomRight: [12, 20] }).setLatLng(ll).setContent(`<b>${nombre}</b><br>${txt}<br><small>Estimación por relieve. No dice si se puede pasar ni si está seca.</small>`).openOn(map);
+    return true;
+  }
+  function actualizarLluvia() {
+    if (!tramos || est.lluvia == null) return;
+    const { n, por } = clasificar();
+    modoLluvia(true);
+    if (!map.hasLayer(gAntec)) gAntec.addTo(map);
+    if (!map.hasLayer(capaLluvia)) capaLluvia.addTo(map); else capaLluvia.dibujar();
+    $("btnLluvia").textContent = `Lluvia: ${est.lluvia} mm`;
+    $("btnLluvia").classList.add("activa");
+    if (est.hoja !== "lluvia") return;
+    $("llMm").textContent = est.lluvia;
+    $("llRioTxt").textContent = `${m(est.h / 100)} m${est.modo === "altura" ? " (supuesta)" : est.dia ? " (pronóstico)" : " (último dato)"}`;
+    if (document.activeElement !== $("llRio") || est.modo === "fecha") $("llRio").value = est.h;
+    $("llRango").setAttribute("aria-valuetext", `${est.lluvia} milímetros en un día`);
+    $("llCuenta").innerHTML = est.lluvia ? `Tendencia alta o muy alta: <b>${Math.round(n[0] + n[1])} km de calles</b>. Media o moderada: ${Math.round(n[2] + n[3])} km.` : "Sin lluvia elegida.";
+    document.querySelectorAll("#llDias button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.mm === est.lluvia)));
+    const top = Object.entries(por).map(([i, v]) => ({ b: barrios[i], alta: v[0] + v[1], otra: v[2] + v[3] })).filter(x => x.alta + x.otra >= .05).sort((a, b) => b.alta * 2 + b.otra - a.alta * 2 - a.otra).slice(0, 8);
+    $("llBarrios").innerHTML = top.map(x => `<button class="fila" data-b="${x.b.id}"><span>${x.b.nombre}</span><small>${m(x.alta, 1)} + ${m(x.otra, 1)} km</small></button>`).join("") || `<p class="chico">Ninguno con esta lluvia.</p>`;
+  }
+  function dibujarDias() {
+    if (est.hoja !== "lluvia") return;
+    $("llDias").innerHTML = diasLluvia ? diasLluvia.map((d, i) => typeof d.mm !== "number" ? `<button disabled>${fechaLarga(d.fecha).replace(/ \w+$/, "")}<br>sin dato</button>` : `<button data-mm="${Math.min(200, Math.round(d.mm))}" data-f="${d.fecha}">${i ? fechaLarga(d.fecha).replace(/ \w+$/, "") : "Hoy"}<br><b>${Math.round(d.mm)} mm</b></button>`).join("")
+      : `<p class="chico">${errorLluvia ? "No se pudo leer el pronóstico de lluvia. Eso no quiere decir que no vaya a llover: elegí los milímetros a mano y mirá el SMN." : "Leyendo el pronóstico…"}</p>`;
+  }
+  async function cargarLluvia() {
+    try {
+      const r = await fetch(URL_LLUVIA, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error(r.status);
+      const { daily } = await r.json();
+      const dias = daily.time.map((fecha, i) => ({ fecha, mm: daily.precipitation_sum[i] }));
+      if (!dias.some(d => typeof d.mm === "number")) throw new Error("sin datos");
+      diasLluvia = dias; errorLluvia = false;
+    } catch (_) { errorLluvia = !diasLluvia; }
+    dibujarDias();
+    if (tramos && est.lluvia != null) actualizarLluvia();
+  }
+  async function abrirLluvia(mm) {
+    est.barrio = null; gRuta.clearLayers();
+    titulo("Lluvia en las calles");
+    $("cuerpo").innerHTML = `<p class="chico" role="status">Cargando calles…</p>`;
+    abrirHoja("lluvia");
+    try { await cargarTramos(); } catch (_) { $("cuerpo").innerHTML = `<p>No se pudieron cargar los datos de lluvia. Cerrá y probá de nuevo.</p>`; return; }
+    if (est.hoja !== "lluvia") return;
+    est.lluvia = mm ?? est.lluvia ?? 50;
+    $("cuerpo").innerHTML = `
+      <div class="lluviaMm"><span id="llMm"></span> <small style="font-size:18px">mm en un día</small></div>
+      <input id="llRango" type="range" min="0" max="200" step="5" value="${est.lluvia}" aria-label="Lluvia en un día, en milímetros" />
+      <p id="llCuenta" aria-live="polite"></p>
+      <p class="chico"><b>Es una tendencia según el relieve, no una medición.</b> Tocá una calle para ver su ficha. Sin color no quiere decir que se pueda pasar.</p>
+      <h3>Altura del río: <span id="llRioTxt"></span></h3>
+      <input id="llRio" type="range" min="600" max="1300" step="5" value="${est.h}" aria-label="Altura del río en el puerto, en centímetros" />
+      <h3>Lluvia prevista por día</h3><div class="lluviaDias" id="llDias"></div>
+      <h3>Desagües y bombas (supuesto)</h3>${[30, 15, 0].map(v => `<label class="op"><input type="radio" name="desague" value="${v}" ${v === est.desague ? "checked" : ""} />${DESAGUE[v]}: sacan ${v} mm por día</label>`).join("")}
+      <h3>Tendencia a juntar agua</h3>
+      ${NIVELES.map(([t, c]) => `<p class="chico"><span class="linea" style="--c:${c};border-top-width:6px;outline:1.5px solid #fff"></span>${t}</p>`).join("")}
+      <p class="chico"><span class="linea punteada" style="--c:${BOMBAS};border-top-width:2px"></span>Más baja que el río: no sale sin bombas</p>
+      <p class="estado chico" style="--c:#0c7a66">Gota: esquina que ya se anegó con lluvia, según la prensa</p>
+      <h3>Ya se anegaron con lluvia</h3><div id="llAntec">${ANTECEDENTES.map((a, i) => `<button class="fila" data-i="${i}"><span>${a.n}</span><small>ver</small></button>`).join("")}</div>
+      <p class="chico">También la prensa nombró la Av. Kirchner en varios tramos y la Av. González Lelong. La lista no es completa.</p>
+      <h3>Barrios con más calles afectadas</h3><p class="chico">Kilómetros con tendencia alta + media o moderada</p><div id="llBarrios"></div>
+      <a class="pie" href="#metodo">Cómo se calcula y qué no tiene en cuenta</a>
+      <button class="enlace" id="llQuitar">Quitar la lluvia del mapa</button>`;
+    dibujarDias();
+    actualizar();
+    if (!diasLluvia) cargarLluvia();
+  }
+  $("btnLluvia").addEventListener("click", () => abrirLluvia());
+  // Mover la altura a mano, sin buscar el enlace al pie del panel
+  $("btnAltura").addEventListener("click", () => {
+    if (est.hoja) cerrarHoja();
+    est.tocado = true;
+    ponerModo(est.modo === "fecha" ? "altura" : "fecha");
+  });
+  let pedidoLl = false;
+  $("cuerpo").addEventListener("input", e => {
+    if (e.target.id === "llRango") est.lluvia = +e.target.value;
+    else if (e.target.name === "desague") est.desague = +e.target.value;
+    else if (e.target.id === "llRio") { est.tocado = true; est.h = +e.target.value; if (est.modo !== "altura") ponerModo("altura"); else redibujar(); return; }
+    else return;
+    if (pedidoLl) return;
+    pedidoLl = true;
+    requestAnimationFrame(() => { pedidoLl = false; actualizarLluvia(); });
+  });
+  $("cuerpo").addEventListener("click", e => {
+    const dia = e.target.closest("#llDias button"), b = e.target.closest("#llBarrios button"), an = e.target.closest("#llAntec button");
+    if (an) { const a = ANTECEDENTES[an.dataset.i]; map.fitBounds(L.latLng(a.ll).toBounds(700), { ...margen(), maxZoom: 16 }); if (!enCelular()) a.mk.openPopup(); return; }
+    if (dia) {
+      est.lluvia = +dia.dataset.mm; $("llRango").value = est.lluvia;
+      // el río también pasa a la altura prevista para ese día
+      const i = est.serie.findIndex(d => d.fecha === dia.dataset.f);
+      if (i >= 0) { est.tocado = true; est.dia = i; ponerModo("fecha"); } else actualizarLluvia();
+    } else if (b) map.fitBounds(porId[b.dataset.b].capa.getBounds(), { ...margen(), maxZoom: 15 });
+    else if (e.target.id === "llQuitar") {
+      est.lluvia = null; map.removeLayer(capaLluvia); map.removeLayer(gAntec); map.closePopup(); modoLluvia(false);
+      $("btnLluvia").textContent = "Lluvia en las calles"; $("btnLluvia").classList.remove("activa");
+      cerrarHoja();
+    }
+  });
+  setInterval(() => { if (diasLluvia) cargarLluvia(); }, 60 * 6e4);
+
+  // ---------- Panel: fecha o altura ----------
+  const xDia = i => est.serie.length > 1 ? i / (est.serie.length - 1) : 0;
+  function dibujarControl() {
+    const porFecha = est.modo === "fecha", r = $("nivel"), izq = f => `left:calc(14px + (100% - 28px) * ${f})`;
+    r.min = porFecha ? 0 : 600; r.max = porFecha ? est.serie.length - 1 : 1300;
+    r.setAttribute("aria-label", porFecha ? "Fecha" : "Altura del río en el puerto de Formosa, en centímetros");
+    $("menos").setAttribute("aria-label", porFecha ? "Día anterior" : "Bajar 10 centímetros");
+    $("mas").setAttribute("aria-label", porFecha ? "Día siguiente" : "Subir 10 centímetros");
+    $("btnModo").hidden = !est.serie.length;
+    $("btnAltura").hidden = !est.serie.length;
+    $("btnAltura").textContent = porFecha ? "Probar altura del río" : "Volver a fechas";
+    $("btnModo").textContent = porFecha ? "Probar otra altura" : "Volver a las fechas";
+    $("curva").style.display = porFecha ? "" : "none";
+    if (!porFecha) {
+      $("marcas").innerHTML = HITOS.map(([h, t]) => `<span class="marcaH" style="${izq((h - 6) / 7)}">${t}</span>`).join("");
+      return;
+    }
+    // Curva del pronóstico, alineada con el control: línea más probable y banda del 80 %
+    const lo = Math.min(...est.serie.map(d => d.lo)) - 10, hi = Math.max(...est.serie.map(d => d.hi)) + 10;
+    const Y = cm => (1 - (cm - lo) / (hi - lo)) * 54, pt = k => est.serie.map((d, i) => `${(xDia(i) * 300).toFixed(1)},${Y(d[k]).toFixed(1)}`);
+    const umbrales = HITOS.filter(([h]) => h * 100 > lo + 15 && h * 100 < hi - 5);
+    $("curva").setAttribute("viewBox", "0 0 300 54");
+    $("curva").innerHTML = `<polygon points="${[...pt("hi"), ...pt("lo").reverse()].join(" ")}" fill="rgba(76,195,238,.2)"/>
+      ${umbrales.map(([h]) => `<path d="M0 ${Y(h * 100)}H300" stroke="#f0b75e" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>`).join("")}
+      <polyline points="${pt("cm").join(" ")}" fill="none" stroke="#4cc3ee" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+    const cada = est.serie.length > 9 ? 3 : 2, ult = est.serie.length - 1;
+    $("marcas").innerHTML = umbrales.map(([h, t]) => `<span class="umbral" style="top:${Y(h * 100) - 12}px">${t} ${m(h)}</span>`).join("")
+      + est.serie.map((d, i) => i === ult || i % cada === 0 && ult - i >= cada - 1 ? `<span class="marcaH" style="${izq(xDia(i))}">${i ? fechaCorta(d.fecha) : "hoy"}</span>` : "").join("");
+  }
+
+  function textoNivel() {
+    const h = est.h / 100, d = est.modo === "fecha" && est.serie[est.dia];
+    const nivel = h >= 11.7 ? "supera la altura oficial de la defensa (11,70)" : h >= 10.73 ? "supera la crecida de 1983 (10,73)" : h >= 8.3 ? "arriba del nivel de evacuación (8,30)" : h >= 7.8 ? "arriba del nivel de alerta (7,80)" : "debajo del nivel de alerta (7,80)";
+    if (!d) return `Altura <b>supuesta</b>: ${nivel}${est.sinDato ? ". No se pudo leer el pronóstico." : ""}`;
+    if (d.medida) return d.viejo ? `Último dato medido: <b>${fechaCorta(d.fecha)}</b>. Todavía no hay lectura de hoy.` : /^\d\d:\d\d$/.test(d.hora) ? `Medida ${d.agp ? "por el sensor de la AGP" : "por Prefectura"} en el puerto a las ${d.hora}` : "Valor diario del INA para el puerto";
+    return `<a href="https://santidkk-adkx.github.io/rio-formosa/" target="_blank" rel="noopener">Pronóstico del ${est.corrida}</a>. Entre <b>${m(d.lo / 100, 1)}</b> y <b>${m(d.hi / 100, 1)} m</b>; ${nivel}.`;
+  }
+
+  function actualizar() {
+    const porFecha = est.modo === "fecha", d = porFecha && est.serie[est.dia];
+    if (d) est.h = Math.max(600, Math.min(1300, d.cm));
+    pintarAgua();
+    $("cifra").textContent = m(est.h / 100);
+    $("dia").textContent = d ? (d.medida && !d.viejo ? `Hoy, ${fechaLarga(d.fecha)}` : fechaLarga(d.fecha)) : "Otra altura";
+    $("tipo").textContent = d ? (!d.medida ? incierto(d) ? ", muy incierto" : ", pronóstico" : d.viejo ? ", último dato" : "") : est.sinDato ? ", sin pronóstico" : "";
+    $("nivel").value = porFecha ? est.dia : est.h;
+    $("nivel").setAttribute("aria-valuetext", `${d ? fechaLarga(d.fecha) + ", " : ""}${m(est.h / 100)} metros`);
+    $("origen").innerHTML = textoNivel();
+    $("menos").disabled = porFecha && est.dia === 0;
+    $("mas").disabled = porFecha && est.dia === est.serie.length - 1;
+    $("btnHoy").disabled = !est.serie.length || porFecha && est.dia === 0;
+    const n = { mucha: 0, parte: 0, limite: 0, lluvia: 0, libre: 0 };
+    barrios.forEach(b => {
+      const s = situacion(b.id), sel = b.id === est.barrio;
+      n[s.clave]++;
+      b.capa.setStyle({ color: sel ? "#fff" : s.hex, weight: sel ? 3 : 1, opacity: sel ? 1 : s.op > .1 ? .9 : .4, fillColor: s.hex, fillOpacity: est.lluvia != null ? 0 : s.op });
+      if (est.lluvia != null && !sel) b.capa.setStyle({ color: "#7d8b8a", weight: 1, opacity: .35 });
+    });
+    const con = n.mucha + n.parte, plural = (x, a, b) => `${x} ${x === 1 ? a : b}`;
+    $("resumen").textContent = con || n.limite
+      ? `El río entraría en ${plural(con, "barrio", "barrios")}${n.limite ? `; en el límite, ${n.limite} más` : ""}`
+      : "El río no entraría directo en ningún barrio";
+    // Alerta: por cuántos lugares entraría y cuáles se suman ese día
+    pintarLugares();
+    const entra = lugares().filter(q => estadoLugar(q) === "entra"), casi = lugares().filter(q => estadoLugar(q) === "limite");
+    const nuevos = porFecha && est.dia ? entra.filter(q => est.serie[est.dia - 1].cm < q.cm) : [];
+    $("btnLugares").hidden = !entra.length && !casi.length;
+    $("btnLugares").style.setProperty("--c", entra.length ? "#ff5a43" : "#ecd46a");
+    $("alerta").innerHTML = `<b>${entra.length ? `Entraría agua por ${plural(entra.length, "lugar", "lugares")}` : `Podría entrar agua por ${plural(casi.length, "lugar", "lugares")}`}</b>`
+      + (nuevos.length ? `<br><span class="extra">Ese día se ${nuevos.length === 1 ? "suma" : "suman"}: ${nuevos.slice(0, 2).map(q => q.nombre).join("; ")}${nuevos.length > 2 ? ` y ${nuevos.length - 2} más` : ""}</span>` : entra.length && casi.length ? `<br><span class="extra">En el límite, ${casi.length} más</span>` : "");
+    if (est.hoja === "barrio") dibujarBarrio();
+    if (est.hoja === "lista") dibujarLista();
+    if (est.hoja === "lugar") dibujarLugar();
+    if (est.hoja === "lugares") dibujarLugares();
+    if (est.lluvia != null) actualizarLluvia();
+  }
+  let pedido = false;
+  function redibujar() {
+    if (pedido) return;
+    pedido = true;
+    requestAnimationFrame(() => { pedido = false; actualizar(); });
+  }
+  function mover(v) {
+    est.tocado = true;
+    if (est.modo === "fecha") est.dia = Math.max(0, Math.min(est.serie.length - 1, v));
+    else est.h = Math.max(600, Math.min(1300, Math.round(v)));
+    redibujar();
+  }
+  function ponerModo(modo) { est.modo = modo; dibujarControl(); redibujar(); }
+  $("nivel").addEventListener("input", e => mover(+e.target.value));
+  $("menos").addEventListener("click", () => mover(est.modo === "fecha" ? est.dia - 1 : est.h - 10));
+  $("mas").addEventListener("click", () => mover(est.modo === "fecha" ? est.dia + 1 : est.h + 10));
+  $("btnHoy").addEventListener("click", () => { est.dia = 0; ponerModo("fecha"); });
+  $("btnModo").addEventListener("click", () => ponerModo(est.modo === "fecha" ? "altura" : "fecha"));
+
+  // En el celular el panel se abre con "Más" o deslizando hacia arriba, y se achica solo al mover el mapa
+  function abrirPanel(si) {
+    document.body.classList.toggle("panel-abierto", si);
+    $("btnMas").textContent = si ? "Menos" : "Más";
+    $("btnMas").setAttribute("aria-expanded", si);
+    if (!si) $("panel").scrollTop = 0;
+  }
+  function alDeslizar(el, arriba, abajo) {
+    let x, y;
+    el.addEventListener("touchstart", e => { y = e.touches.length > 1 || e.target.id === "nivel" ? null : e.touches[0].clientY; x = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener("touchend", e => {
+      const dy = e.changedTouches[0].clientY - y;
+      if (y == null || Math.abs(dy) < 36 || Math.abs(dy) < Math.abs(e.changedTouches[0].clientX - x)) return;
+      if (dy < 0) arriba(); else abajo();
+    }, { passive: true });
+  }
+  $("btnMas").addEventListener("click", () => abrirPanel(!document.body.classList.contains("panel-abierto")));
+  alDeslizar($("panel"), () => { if (!est.hoja) abrirPanel(true); }, () => { if ($("panel").scrollTop <= 0) abrirPanel(false); });
+  alDeslizar(document.querySelector(".hoja header"), () => $("hoja").classList.add("alta"),
+    () => { if ($("hoja").classList.contains("alta")) $("hoja").classList.remove("alta"); else cerrarHoja(); });
+  map.on("dragstart", () => abrirPanel(false));
+  $("map").addEventListener("pointerdown", () => { est.movido = true; });
+
+  // ---------- Hoja (barrio, lista, opciones) ----------
+  const titulo = t => { $("hojaTitulo").textContent = t; };
+  function abrirHoja(cual) {
+    est.hoja = cual;
+    $("hoja").hidden = false;
+    const conNivel = cual === "barrio" || cual === "lugar";
+    if (cual !== "lugar") est.lugar = null;
+    $("panel").hidden = enCelular() && (!conNivel || acostado());
+    $("hoja").classList.remove("alta");
+    abrirPanel(false);
+    document.body.classList.toggle("con-barrio", conNivel);
+    pintarLugares();
+    $("cuerpo").scrollTop = 0;
+    $("map").classList.toggle("reportando", cual === "reportar");
+    if (cual !== "reportar") gReporte.clearLayers();
+  }
+  function cerrarHoja() {
+    $("map").classList.remove("reportando"); gReporte.clearLayers();
+    est.hoja = est.barrio = est.punto = est.lugar = null;
+    $("hoja").hidden = true; $("panel").hidden = false;
+    document.body.classList.remove("con-barrio");
+    gRuta.clearLayers();
+    actualizar();
+  }
+  $("cerrar").addEventListener("click", cerrarHoja);
+  // En el celular, con un barrio abierto, el control del nivel queda apoyado sobre su ficha
+  new ResizeObserver(() => document.documentElement.style.setProperty("--hoja", $("hoja").offsetHeight + "px")).observe($("hoja"));
+
+  // Aviso y método: ocupa toda la pantalla y tiene enlace propio (…html#metodo)
+  function verMetodo(si) {
+    if ($("metodo").hidden === !si) return;
+    $("metodo").hidden = !si;
+    if (si) { $("metodo").scrollTop = 0; $("metodo").focus(); }
+  }
+  document.addEventListener("click", e => {
+    const a = e.target.closest('a[href="#metodo"], .volver a');
+    if (!a) return;
+    e.preventDefault(); // dentro de algunas apps no se puede cambiar la dirección; igual se abre
+    const si = !a.closest(".volver");
+    verMetodo(si);
+    try { history.replaceState(null, "", si ? "#metodo" : location.pathname + location.search); } catch (_) { /* sin dirección propia */ }
+  });
+  addEventListener("hashchange", () => verMetodo(location.hash === "#metodo"));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!$("metodo").hidden) document.querySelector(".volver a").click();
+    else if (est.hoja) cerrarHoja();
+  });
+
+  function leerPunto(ll) {
+    const [x0, y0, x1, y1] = G.bounds_3857, p = L.CRS.EPSG3857.project(ll);
+    const c = Math.floor((p.x - x0) / (x1 - x0) * W), r = Math.floor((y1 - p.y) / (y1 - y0) * H);
+    if (c < 0 || c >= W || r < 0 || r >= H) return null;
+    const i = r * W + c, hc = hcrit[est.esc][i];
+    return zRel[i] === SIN_DATO || hc === SIN_DATO ? null : { hc: hc / 100, prof: (est.h - zRel[i]) / 100 };
+  }
+
+  function abrirBarrio(id, punto) {
+    if (est.hoja === "reportar" && punto) return ponerPunto(punto); // está marcando el lugar de un reporte
+    est.barrio = id; est.punto = punto || null; est.detalle = false;
+    abrirHoja("barrio");
+    actualizar();
+    gRuta.clearLayers();
+    if (punto) L.circleMarker(punto, { radius: 7, color: "#fff", weight: 2, fillColor: "#4cc3ee", fillOpacity: 1 }).addTo(gRuta);
+    if (id) map.fitBounds(porId[id].capa.getBounds().pad(.25), { ...margen(), maxZoom: 15 });
+  }
+
+  function textoPunto() {
+    const q = est.punto && leerPunto(est.punto);
+    if (!q) return "";
+    const t = est.h / 100 >= q.hc ? `con agua del río, unos ${m(Math.max(.1, q.prof), 1)} m de profundidad` : `el río llegaría con unos ${m(q.hc, 1)} m (±0,4)`;
+    return `<div class="dato"><span>Punto que tocaste</span><span style="text-align:right">${t}</span></div>`;
+  }
+
+  function grafico(id) {
+    const s = DATA.escenarios[est.esc][id], X = h => 34 + (h - 6) / 7 * 280, Y = p => 8 + (1 - p / 100) * 90;
+    const linea = c => HS.map((h, i) => h >= 6 && h <= 13 ? `${X(h).toFixed(1)},${Y(c[i]).toFixed(1)}` : "").join(" ");
+    return `<svg viewBox="0 0 322 120" width="100%" role="img" aria-label="Porcentaje del barrio con agua según la altura del río" font-size="10" fill="#9db3b6">
+      ${[0, 50, 100].map(p => `<path d="M34 ${Y(p)}H314" stroke="#24383d"/><text x="30" y="${Y(p) + 3}" text-anchor="end">${p}%</text>`).join("")}
+      ${[6, 7, 8, 9, 10, 11, 12, 13].map(h => `<text x="${X(h)}" y="114" text-anchor="${h === 13 ? "end" : "middle"}">${h}${h === 13 ? " m" : ""}</text>`).join("")}
+      ${est.esc !== "E0" ? `<polyline fill="none" stroke="#7f9ba0" stroke-dasharray="4 4" points="${linea(DATA.escenarios.E0[id].curva_pct)}"/>` : ""}
+      <polyline fill="none" stroke="#4cc3ee" stroke-width="2.5" points="${linea(s.curva_pct)}"/>
+      <path d="M${X(est.h / 100)} 8V98" stroke="#fff"/></svg>
+      <p class="chico">Parte del barrio con agua según la altura del río.${est.esc !== "E0" ? " La línea punteada es sin defensas." : ""}</p>`;
+  }
+
+  // ---------- Puntos débiles y avisos de la gente ----------
+  const QUE_ES = {
+    ruta: "Acá no hay terraplén: la defensa la completa la ruta. Su altura es una estimación, no una medición.",
+    avenida: "El Plano N° 5 no muestra un terraplén acá: la defensa seguiría por la avenida. No está medida. Se usa la altura que Vialidad Provincial informó para ese sector en abril de 2016.",
+    "sin confirmar": "La defensa cruza la explanada del puerto de cargas. El láser satelital midió ahí entre 11,0 y 11,3 m en 2021, 2023 y febrero de 2026, cerca de 1 m menos que la defensa a los costados. Una foto que publicó Diario Ahora Litoral el 28/12 muestra ahí una barrera provisoria de bolsones cubiertos con plástico. No sabemos qué altura tiene ni si llega de punta a punta: el mapa toma la explanada cerrada, pero avisa que el agua podría entrar.",
+    hueco: "Acá la defensa se corta: no figura ningún terraplén en el Plano N° 5 ni se ve en la imagen aérea.",
+    puente: "Es un puente común, sin compuertas: el agua pasa por debajo.",
+    viaducto: "La avenida pasa en altura y la calle de abajo queda abierta.",
+    "bajo nivel": "Hay un paso por debajo de la avenida."
+  };
+  const QUE_PASO = {
+    defensa: "Es el punto más bajo de esa parte de la defensa: el agua pasaría por arriba.",
+    calle: "Es la parte más baja de esa calle, que frena el agua: al superarla se llena el terreno que hay detrás.",
+    terreno: "Es un paso bajo del terreno, sin defensa: al superarlo se llena lo que hay detrás."
+  };
+  function abrirLugar(q) {
+    est.barrio = est.punto = null; est.lugar = q;
+    gRuta.clearLayers();
+    abrirHoja("lugar");
+    actualizar();
+    map.fitBounds(q.ll.toBounds(1300), { ...margen(), maxZoom: 15 });
+  }
+  const cuandoLlega = q => {
+    const d = llega(q.cm);
+    return !est.serie.length ? "" : !d ? "No llega en estos 14 días" : d === est.serie[0] ? "Ya está a esa altura" : `Hacia el ${fechaLarga(d.fecha)}${incierto(d) ? ", muy incierto" : ""}`;
+  };
+  function dibujarLugar() {
+    const q = est.lugar, e = estadoLugar(q), b = q.barrios;
+    titulo(q.nombre);
+    $("cuerpo").innerHTML = `
+      <p class="estado" style="--c:${{ entra: "#ff5a43", limite: "var(--amarillo)", lejos: "#7f9ba0" }[e]}">${{ entra: "Con esta altura entraría agua por acá", limite: "En el límite: podría entrar agua por acá", lejos: "Con esta altura todavía no entraría agua" }[e]}</p>
+      <div class="dato"><span>Entraría agua con unos</span><b>${alturaLugar(q)}${q.cerrado ? "" : " (±0,4)"}</b></div>
+      ${est.serie.length ? `<div class="dato"><span>${q.cerrado ? "Si está abierto, según el pronóstico" : "Según el pronóstico más probable"}</span><b>${cuandoLlega(q)}</b></div>` : ""}
+      <p>${QUE_ES[q.tipo] || QUE_PASO[q.tipo]}</p>
+      <p class="chico"><b>Hacia:</b> ${b.slice(0, 6).join(", ")}${b.length > 6 ? ` y ${b.length - 6} barrios más si sigue subiendo` : ""}.</p>
+      <button class="enlace lleno" id="avisar">¿Esto cambió? Avisá</button>`;
+    $("avisar").addEventListener("click", () => q.cerrado ? abrirAviso(b[0], [0, 1]) : q.debil ? abrirAviso("Corte: " + q.nombre, [0, 1, 4]) : abrirAviso(b[0], [3, 4]));
+  }
+  function dibujarLugares() {
+    const grupos = { entra: ["#ff5a43", "Entraría agua"], limite: ["var(--amarillo)", "En el límite: podría entrar"], lejos: ["#7f9ba0", "Todavía no"] };
+    titulo(`Entradas de agua con ${m(est.h / 100)} m`);
+    $("cuerpo").innerHTML = `<p class="chico">A la derecha, la altura con la que entraría${est.serie.length ? " y el día en que el pronóstico más probable llega a esa altura" : ""}.</p>` + Object.entries(grupos).map(([k, [c, t]]) => {
+      const g = lugares().map((q, i) => ({ q, i })).filter(x => estadoLugar(x.q) === k);
+      return g.length ? `<h3 class="estado" style="--c:${c}">${t} (${g.length})</h3>` + g.map(({ q, i }) => `<button class="fila" data-i="${i}"><span>${q.nombre}</span><small>${alturaLugar(q)}${!q.cerrado && llega(q.cm) ? ` · ${llega(q.cm) === est.serie[0] ? "hoy" : fechaCorta(llega(q.cm).fecha)}` : ""}</small></button>`).join("") : "";
+    }).join("");
+    document.querySelectorAll("#cuerpo .fila").forEach(f => f.addEventListener("click", () => abrirLugar(lugares()[+f.dataset.i])));
+  }
+  $("btnLugares").addEventListener("click", () => { est.barrio = null; abrirHoja("lugares"); dibujarLugares(); });
+
+  // Avisos de la gente: formulario de Google, solo con opciones. El mapa lo abre con el lugar y lo que pasa ya elegidos.
+  const FORMULARIO = { url: "https://docs.google.com/forms/d/e/1FAIpQLSdR5ImcA51gwDTi0E3Sw9aEkubRdBxdjtwtSDvZd2JKvG0wbQ/viewform", lugar: "entry.1345453079", que: "entry.2037458999" };
+  const QUE_PASA = ["El corte ya está cerrado o rellenado", "El corte sigue abierto", "El puente tiene compuertas", "Falta marcar un corte", "Una barrera no existe o está mal dibujada",
+    "Ribereña: el agua ya pasó por encima de la avenida", "Ribereña: el agua está al borde, a menos de 20 cm de pasar", "Ribereña: al agua le faltan entre 20 y 50 cm para pasar",
+    "Ribereña: al agua le falta más de 50 cm para pasar", "Ribereña: el video no es de este lugar"];
+  const RIBERENA = "Av. Ribereña, tramo norte"; // igual en reportes.json y en el formulario
+  function abrirAviso(lugar, opciones) {
+    titulo(lugar === RIBERENA ? "¿Cómo está el agua ahí?" : "Avisar un cambio");
+    $("cuerpo").innerHTML = `
+      <p><b>${lugar.replace("Corte: ", "")}</b></p>
+      ${opciones.map((o, i) => `<label class="op"><input type="radio" name="aviso" value="${o}" ${i || lugar === RIBERENA ? "" : "checked"} />${QUE_PASA[o].replace(/^Ribereña: (.)/, (_, l) => l.toUpperCase())}</label>`).join("")}
+      <button class="enlace lleno" id="enviarAviso" ${lugar === RIBERENA ? "disabled" : ""}>Seguir en el formulario</button>
+      <p class="chico">Se abre un formulario de Google con esto ya elegido. No pide tu nombre ni tu correo. El mapa no cambia solo: cada aviso se revisa antes. Si hay peligro, llamá al 103.</p>`;
+    est.barrio = null;
+    abrirHoja("aviso");
+    // En la Ribereña no hay nada elegido de antemano, para no inclinar la respuesta
+    document.querySelectorAll("[name=aviso]").forEach(o => o.addEventListener("change", () => { $("enviarAviso").disabled = false; }));
+    $("enviarAviso").addEventListener("click", () => {
+      const q = new URLSearchParams({ usp: "pp_url", [FORMULARIO.lugar]: lugar, [FORMULARIO.que]: QUE_PASA[document.querySelector("[name=aviso]:checked").value] });
+      open(`${FORMULARIO.url}?${q}`, "_blank", "noopener");
+    });
+  }
+
+  // El punto débil más cercano a la entrada calculada, si está a menos de 600 m
+  function porDonde(s) {
+    const e = L.latLng(s.ingreso_lat, s.ingreso_lon);
+    const cerca = debiles.map(d => ({ d, x: e.distanceTo([d.lat, d.lon]) })).sort((a, b) => a.x - b.x)[0];
+    return s.mecanismo_ingreso + (cerca && cerca.x < 600 ? `, cerca de este punto débil: ${nombreDebil(cerca.d)}` : "");
+  }
+
+  // Lo que la cuenta no puede ver en un barrio
+  const NOTA = { "Fachini": "La barrera del barrio no figura en el plano municipal ni está medida. La cuenta es como si no estuviera." };
+
+  const botonReportar = () => recibir ? `<button class="enlace lleno sumarReporte">${est.punto ? "Reportar lo que pasa en este punto" : "¿Viste agua acá? Sumá tu reporte"}</button>` : "";
+  $("cuerpo").addEventListener("click", e => { if (e.target.closest(".sumarReporte")) abrirReportar(est.punto); });
+
+  function dibujarBarrio() {
+    if (!est.barrio) {
+      titulo("Fuera de los barrios");
+      $("cuerpo").innerHTML = (textoPunto() || `<p class="chico">No hay datos en este punto.</p>`) + botonReportar();
+      return;
+    }
+    const b = porId[est.barrio], x = situacion(b.id), s = x.s, h = est.h / 100;
+    titulo(b.nombre);
+    const abierto = $("cuerpo").querySelector("details")?.open && est.detalle;
+    const conf = reportes.filter(r => r.b === b), vecinos = gente.filter(r => r.b === b);
+    const paso = est.esc === "E2" && lugares().find(q => q.cerrado && q.barrios.includes(b.nombre));
+    $("cuerpo").innerHTML = `
+      ${conf.map(fichaReporte).join("")}${vecinos.map(fichaGente).join("")}${conf.length || vecinos.length ? "<h3>Lo que calcula el mapa (solo agua del río)</h3>" : ""}
+      <p class="estado" style="--c:${x.c}">${x.txt}${x.clave === "parte" ? ` (~${Math.round(x.pct)} %)` : ""}</p>
+      <div class="dato"><span>El río empezaría a entrar con</span><b>${rango(desde(s), hasta(s))}</b></div>
+      ${est.serie.length && x.clave !== "mucha" ? `<div class="dato"><span>Según el pronóstico más probable</span><b>${cuandoLlega({ cm: s.h_inicio_p05 * 100 })}</b></div>` : ""}
+      ${LA_MANANA.includes(b.nombre) ? `<p class="chico"><b>La Mañana lo marcó como inundado el 28/12.</b> No indica qué parte. <a href="${URL_LM}" target="_blank" rel="noopener" style="color:#4cc3ee">Ver la publicación</a></p>` : ""}
+      ${NOTA[b.nombre] ? `<p class="chico">${NOTA[b.nombre]}</p>` : ""}
+      ${paso && est.h < paso.cerrado ? `<p class="chico"><b>Depende de la explanada del puerto de cargas.</b> El láser satelital midió ahí la defensa más baja. Una foto publicada el 28/12 muestra una barrera provisoria de bolsones, pero no sabemos si la cierra por completo. La cuenta la toma cerrada. Si no llega a cerrarla, el agua entraría por ahí con unos ${m(paso.cm / 100, 1)} m.${est.serie.length ? ` Según el pronóstico más probable: ${cuandoLlega(paso).toLowerCase()}.` : ""}</p>` : ""}
+      ${textoPunto()}
+      ${x.clave !== "mucha" && est.esc !== "E0" && h >= s.h_bloqueo_pluvial ? `<p class="chico">Con esta altura la lluvia no sale sola. Puede haber agua por lluvia, lagunas o bombas paradas aunque el río no entre.</p>` : ""}
+      ${botonReportar()}
+      <details ${abierto ? "open" : ""}><summary>Más detalles</summary>
+        <div class="dato"><span>Medio barrio con agua</span><b>${rango(Math.min(s.h_50_bajo, s.h_50pct), Math.max(s.h_50_alto, s.h_50pct))}</b></div>
+        ${grafico(b.id)}
+        <p class="chico"><b>Por dónde entraría:</b> ${porDonde(s)}</p>
+        <p class="chico">El límite del barrio es aproximado, no oficial.</p>
+        <button class="enlace" id="verRuta">Ver la entrada en el mapa</button>
+        <button class="enlace" id="avisarBarrio">Avisar un error acá</button>
+      </details>`;
+    $("cuerpo").querySelector("details").addEventListener("toggle", e => { est.detalle = e.target.open; });
+    $("avisarBarrio").addEventListener("click", () => abrirAviso(b.nombre, [3, 4]));
+    $("verRuta").addEventListener("click", () => {
+      const ruta = est.esc === "E2" && DATA.rutas_ingreso_E2[b.id] || [];
+      const pts = ruta.map(p => [p[1], p[0]]), fin = [s.ingreso_lat, s.ingreso_lon];
+      gRuta.clearLayers();
+      if (pts.length > 1) L.polyline(pts, { color: "#f0705f", weight: 3, dashArray: "7 6" }).addTo(gRuta);
+      L.circleMarker(fin, { radius: 7, color: "#fff", weight: 2, fillColor: "#f0705f", fillOpacity: 1 }).addTo(gRuta);
+      est.detalle = false; $("cuerpo").querySelector("details").open = false;
+      map.fitBounds(L.latLngBounds([fin, ...pts]).extend(b.capa.getBounds()), { ...margen(), maxZoom: 15 });
+    });
+  }
+
+  const OTRO_NOMBRE = { "Villa del Carmen": "Virgen del Carmen", "Virgen de Itatí I": "Itatí 1", "Virgen de Itatí II": "Itatí 2" };
+  function dibujarLista() {
+    const q = sinTildes($("buscar")?.value || "");
+    const items = barrios.filter(b => sinTildes(`${b.nombre} ${OTRO_NOMBRE[b.nombre] || ""}`).includes(q)).map(b => ({ b, x: situacion(b.id) })).sort((a, c) => desde(a.x.s) - desde(c.x.s) || a.b.nombre.localeCompare(c.b.nombre, "es"));
+    $("lista").innerHTML = Object.keys(ESTADO).map(k => {
+      const g = items.filter(i => i.x.clave === k);
+      return g.length ? `<h3 class="estado" style="--c:${ESTADO[k].c}">${ESTADO[k].txt} (${g.length})</h3>` + g.map(({ b, x }) => `<button class="fila" data-id="${b.id}"><span>${b.nombre}${q && OTRO_NOMBRE[b.nombre] ? ` (${OTRO_NOMBRE[b.nombre]})` : ""}</span><small>${rango(desde(x.s), hasta(x.s))}</small></button>`).join("") : "";
+    }).join("") || `<p class="chico">No hay ningún barrio con ese nombre.</p>`;
+  }
+  $("btnBarrios").addEventListener("click", () => {
+    est.barrio = null;
+    titulo(`Barrios con el río en ${m(est.h / 100)} m`);
+    $("cuerpo").innerHTML = `<input id="buscar" type="search" placeholder="Buscar barrio" aria-label="Buscar barrio" autocomplete="off" /><p class="chico">A la derecha, la altura con la que empezaría a entrar el río.</p><div id="lista"></div>`;
+    $("buscar").addEventListener("input", dibujarLista);
+    $("lista").addEventListener("click", e => { const f = e.target.closest(".fila"); if (f) abrirBarrio(f.dataset.id); });
+    abrirHoja("lista");
+    dibujarLista();
+  });
+
+  const capas = { agua: capaAgua, calles: capaCalles, barrios: gBarrios, nombres: gNombres, defensas: gDefensas, avenidas: gAvenidas, debiles: gDebiles, confirmado: gConf, gente: gGente, bombas: gBombas };
+  $("btnOpciones").addEventListener("click", () => {
+    titulo("Opciones del mapa");
+    const radio = (n, v, t, si) => `<label class="op"><input type="radio" name="${n}" value="${v}" ${si ? "checked" : ""} />${t}</label>`;
+    $("cuerpo").innerHTML = `
+      <h3>Defensas</h3>${Object.entries(ESCENARIOS).map(([k, t]) => radio("esc", k, t, k === est.esc)).join("")}<p class="chico" id="cargaEsc" role="status"></p>
+      <h3>Fondo</h3>${radio("base", "relieve", "Relieve", est.base === "relieve")}${radio("base", "claro", "Claro", est.base === "claro")}${radio("base", "satelite", "Satélite (con internet)", est.base === "satelite")}
+      <h3>Mostrar</h3>${[["agua", "Agua"], ["calles", "Calles"], ["barrios", "Límites de barrios"], ["nombres", "Nombres"], ["defensas", "Defensas"], ["bombas", "Bombas y descargadores"], ["avenidas", "Avenidas elevadas"], ["debiles", "Entradas de agua y puntos débiles"], ["confirmado", "Confirmado por noticias"], ["gente", "Reportes de vecinos"]].map(([k, t]) => `<label class="op"><input type="checkbox" value="${k}" ${map.hasLayer(capas[k]) ? "checked" : ""} />${t}</label>`).join("")}
+      <h3>Referencias</h3>
+      <p class="chico"><span class="linea" style="--c:#f0b75e"></span>Terraplén con altura medida por láser</p>
+      <p class="chico"><span class="linea punteada" style="--c:#f0b75e"></span>Terraplén con altura supuesta</p>
+      <p class="chico"><span class="linea" style="--c:#c3a6ff"></span>Avenida más alta que lo que la rodea</p>
+      <p class="chico"><span class="linea punteada" style="--c:#ff5a43"></span>Corte en la defensa</p>
+      <p class="estado chico" style="--c:#ff6bb5">Confirmado por noticias (cuadrado rosa) o video sin confirmar (borde punteado)</p><br>
+      <p class="estado chico" style="--c:#fff">Reporte de un vecino, sin confirmar (globo blanco)</p><br>
+      <p class="estado chico" style="--c:#e02d1b">Por acá entraría agua con la altura elegida</p><br>
+      <p class="estado chico" style="--c:#ecd46a">Podría entrar: faltan menos de 40 cm</p><br>
+      <p class="estado chico" style="--c:#5d6f74">Punto débil al que todavía no llega</p>
+      <h3>Profundidad del agua</h3><div class="escala">${[["#96defa", "0"], ["#4cafe6", "0,5 m"], ["#237dcd", "1 m"], ["#284baf", "2 m"], ["#321e7d", "4 m o más"]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("")}</div>
+      <h3>Sobre este mapa</h3>
+      <a class="pie" href="#metodo">Aviso completo, método y fuentes</a>
+      <a class="pie" href="https://santidkk-adkx.github.io/rio-formosa/">Ir al pronóstico día por día</a>
+      ${matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "" : `<a class="pie" href="https://santidkk-adkx.github.io/rio-formosa/#instalar">Instalar como app en el celular</a>`}`;
+    est.barrio = null;
+    abrirHoja("opciones");
+  });
+  $("cuerpo").addEventListener("change", async e => {
+    const t = e.target;
+    if (t.name === "esc") {
+      const aviso = $("cargaEsc");
+      est.escPedido = t.value;
+      aviso.textContent = hcrit[t.value] ? "" : "Cargando…";
+      try { await cargarEscenario(t.value); } catch (_) {
+        if (est.escPedido !== t.value) return;
+        aviso.textContent = "No se pudo cargar. Revisá la conexión y probá de nuevo.";
+        const antes = document.querySelector(`[name=esc][value=${est.esc}]`);
+        if (antes) antes.checked = true;
+        return;
+      }
+      if (est.escPedido !== t.value) return; // mientras cargaba se eligió otro
+      aviso.textContent = "";
+      est.esc = t.value;
+      actualizar();
+    } else if (t.name === "base") ponerBase(t.value);
+    else if (t.type === "checkbox") t.checked ? capas[t.value].addTo(map) : map.removeLayer(capas[t.value]);
+  });
+
+  map.on("click", e => { if (est.hoja !== "reportar" && abrirCuadra(e.latlng)) return; abrirBarrio(null, e.latlng); });
+  $("btnGps").addEventListener("click", () => {
+    const aviso = t => { $("origen").textContent = t; };
+    if (!navigator.geolocation) return aviso("Este navegador no permite usar la ubicación.");
+    navigator.geolocation.getCurrentPosition(p => {
+      const ll = L.latLng(p.coords.latitude, p.coords.longitude);
+      const b = barrios.find(x => contiene(x.f.geometry, ll));
+      abrirBarrio(b ? b.id : null, ll);
+      map.setView(ll, 15);
+    }, () => aviso("No se pudo obtener tu ubicación."), { enableHighAccuracy: true, timeout: 10000 });
+  });
+  // Comparte lo que se está viendo: el barrio abierto y la fecha elegida
+  $("btnCompartir").addEventListener("click", () => {
+    const u = new URL(location.protocol === "https:" ? location.origin + location.pathname : "https://santidkk-adkx.github.io/rio-formosa/mapa/"), d = est.modo === "fecha" && est.dia > 0 && est.serie[est.dia];
+    if (d) u.searchParams.set("fecha", d.fecha);
+    if (est.lluvia && location.protocol === "https:") u.searchParams.set("lluvia", est.lluvia);
+    const b = est.barrio && porId[est.barrio];
+    if (b) u.searchParams.set("barrio", b.nombre);
+    const texto = `Mapa para ver por dónde entraría el agua del río en Formosa${b ? `, en ${b.nombre}` : ", barrio por barrio"}. Es una estimación personal, no oficial, y puede equivocarse. Emergencias: 103 y 106.\n${u}`;
+    open("https://wa.me/?text=" + encodeURIComponent(texto), "_blank", "noopener");
+  });
+  function contiene(g, ll) {
+    return (g.type === "Polygon" ? [g.coordinates] : g.coordinates).some(pol => pol.reduce((dentro, an) => {
+      for (let i = 0, j = an.length - 1; i < an.length; j = i++) {
+        const [xi, yi] = an[i], [xj, yj] = an[j];
+        if ((yi > ll.lat) !== (yj > ll.lat) && ll.lng < (xj - xi) * (ll.lat - yi) / (yj - yi) + xi) dentro = !dentro;
+      }
+      return dentro;
+    }, false));
+  }
+
+  // ---------- Altura de hoy y pronóstico ----------
+  // Se lee al abrir y cada media hora, así el mapa siempre usa la última corrida
+  async function cargarPronostico() {
+    try {
+      const r = await fetch(URL_PRONOSTICO, { cache: "no-cache", signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error(r.status);
+      const p = await r.json(), lectura = p.lecturas?.F, hoy = Number(lectura ? lectura.valor : p.actual.F), ultimo = String(p.ultimo_dato).slice(0, 10);
+      if (!(hoy > 0 && hoy < 15) || !/^\d{4}-\d\d-\d\d$/.test(ultimo)) throw new Error("dato inválido");
+      if (p.generado === est.generado) return;
+      // "hoy" es la lectura de Prefectura sin ajustes; si falta, el valor diario del INA
+      const hoyFsa = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10), cm = Math.round(hoy * 100);
+      const serie = [{ fecha: ultimo, cm, lo: cm, hi: cm, medida: true, viejo: ultimo < hoyFsa, hora: lectura ? String(lectura.medido_en).slice(11, 16) : "" }];
+      // El pronóstico se muestra solo si es de estos días
+      if ((Date.now() - new Date(ultimo + "T12:00:00-03:00")) / 864e5 < 2.5) {
+        p.pronostico.filter(d => d.fecha > ultimo && d.central > 0).forEach(d => serie.push({ fecha: d.fecha, cm: Math.round(d.central * 100), lo: Math.round(d.p10 * 100), hi: Math.round(d.p90 * 100) }));
+      }
+      const corrida = new Date(new Date(p.generado + "Z") - 3 * 36e5).toISOString(); // la corrida guarda la hora UTC
+      const fechaVista = est.modo === "fecha" && est.serie[est.dia]?.fecha;
+      Object.assign(est, { generado: p.generado, serie, corrida: `${fechaCorta(corrida)}, ${corrida.slice(11, 16)}`, sinDato: false });
+      est.dia = Math.max(0, serie.findIndex(d => d.fecha === fechaVista));
+      if (!est.tocado) est.modo = "fecha";
+    } catch (e) {
+      est.sinDato = !est.serie.length;
+    }
+    await cargarHoraria();
+    dibujarControl();
+    actualizar();
+  }
+  // Lectura horaria del sensor de la AGP: la copia cada hora una tarea de este repositorio (.github/workflows/altura.yml).
+  // Si no está, es vieja o no cierra con la otra fuente, queda la lectura de Prefectura.
+  async function cargarHoraria() {
+    if (!est.serie.length || !location.hostname.endsWith(".github.io")) return;
+    const usuario = location.hostname.split(".")[0], parte = location.pathname.split("/")[1], repo = parte && parte !== "mapa" ? parte : location.hostname;
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${usuario}/${repo}/main/datos/altura.json`, { cache: "no-cache", signal: AbortSignal.timeout(6000) });
+      if (!r.ok) return;
+      const u = (await r.json()).lecturas.at(-1), t = Date.parse(u.medido_en), a = est.serie[0], horas = (Date.now() - t) / 36e5;
+      if (!(u.valor > 0 && u.valor < 15) || !(horas > -.3 && horas < 12) || Math.abs(u.valor * 100 - a.cm) > 60) return;
+      const fecha = u.medido_en.slice(0, 10), hora = u.medido_en.slice(11, 16);
+      if (`${fecha} ${hora}` <= `${a.fecha} ${a.hora || "00:00"}`) return;
+      const cm = Math.round(u.valor * 100), vista = est.modo === "fecha" && est.serie[est.dia]?.fecha, eraHoy = est.dia === 0;
+      est.serie = [{ fecha, cm, lo: cm, hi: cm, medida: true, viejo: false, hora, agp: true }, ...est.serie.slice(1).filter(d => d.fecha > fecha)];
+      est.dia = eraHoy ? 0 : Math.max(0, est.serie.findIndex(d => d.fecha === vista));
+    } catch (_) { /* sigue con la otra fuente */ }
+  }
+  setInterval(cargarPronostico, 30 * 6e4);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) cargarPronostico(); });
+
+  // ---------- Inicio ----------
+  // Enlaces para compartir: ?h=11,05&barrio=San Juan o ?fecha=2026-12-29
+  const hUrl = parseFloat((params.get("h") || "").replace(",", "."));
+  if (hUrl) { est.h = Math.max(600, Math.min(1300, Math.round(hUrl * 100))); est.tocado = true; }
+  if (location.hash === "#metodo") verMetodo(true);
+  map.fitBounds(CIUDAD, margen());
+  ponerBase("relieve");
+  dibujarControl();
+  actualizar();
+  ordenarNombres();
+  capaCalles.addTo(map);
+  cargarReportes();
+  cargarGente();
+  await cargarPronostico();
+  const iUrl = est.serie.findIndex(d => d.fecha === params.get("fecha"));
+  if (iUrl > 0) { est.dia = iUrl; est.tocado = true; ponerModo("fecha"); }
+  const mmUrl = parseFloat(params.get("lluvia"));
+  if (mmUrl > 0) await abrirLluvia(Math.min(200, Math.round(mmUrl)));
+  const bUrl = params.get("barrio") && barrios.find(b => sinTildes(b.nombre).includes(sinTildes(params.get("barrio"))));
+  if (bUrl) abrirBarrio(bUrl.id); else if (!est.hoja && !est.movido) map.fitBounds(CIUDAD, margen());
+})();
+
+// ---------- Contador de visitas ----------
+// Suma una apertura al día y al mes en Abacus (gratis, sin cuenta). No usa cookies ni guarda nada en el
+// dispositivo. No cuenta recargas ni copias de prueba, y si el servicio no responde la página sigue igual.
+// Los números se ven en https://santidkk-adkx.github.io/rio-formosa/visitas/
+(() => {
+  if (location.hostname !== "santidkk-adkx.github.io" || navigator.webdriver) return;
+  if (performance.getEntriesByType?.("navigation")[0]?.type === "reload") return;
+  const dia = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10); // hora argentina
+  for (const clave of [dia, dia.slice(0, 7)])
+    fetch(`https://abacus.jasoncameron.dev/hit/rio-formosa/mapa-${clave}`,
+      { mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true }).catch(() => {});
+})();
+</script>
+</body>
+</html>
