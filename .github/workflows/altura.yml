@@ -1,0 +1,23 @@
+name: Altura del rio cada hora
+on:
+  schedule:
+    - cron: "12 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: altura
+jobs:
+  altura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 traer_altura.py
+      - run: |
+          git add datos/altura.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Altura del rio"
+          git pull --rebase
+          git push
